@@ -366,10 +366,12 @@ final class UAP50_Data {
             $attachment = self::sideload($image_url, $id);
             if ($attachment) $gallery_ids[] = $attachment;
         }
+        $image_count = count($gallery_ids);
         if ($gallery_ids) {
             set_post_thumbnail($id, array_shift($gallery_ids));
             if ($gallery_ids) update_post_meta($id, '_product_image_gallery', implode(',', $gallery_ids));
         }
+        $saved_variations = 0;
         if ($is_variable) {
             foreach ($variations as $variant) {
                 if (!is_array($variant) || empty($variant['attributes'])) continue;
@@ -386,10 +388,11 @@ final class UAP50_Data {
                     $vid = self::sideload(self::absolute($variant['image'], $source), $id);
                     if ($vid) $variation->set_image_id($vid);
                 }
-                $variation->save();
+                $variation_id = $variation->save();
+                if ($variation_id) $saved_variations++;
             }
             WC_Product_Variable::sync($id);
         }
-        return array('id'=>(int)$id,'title'=>$product->get_name(),'images'=>count($gallery_ids)+(!empty($item['images'][0])?1:0),'variations'=>count($variations),'duplicate'=>false);
+        return array('id'=>(int)$id,'title'=>$product->get_name(),'images'=>$image_count,'variations'=>$saved_variations,'duplicate'=>false);
     }
 }
