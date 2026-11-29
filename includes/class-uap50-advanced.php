@@ -34,23 +34,46 @@ final class UAP50_Advanced {
     }
 
     private function valid_url($url) {
-        $url = esc_url_raw(trim((string)$url), array('http','https'));
-        if (!$url || !wp_http_validate_url($url)) return new WP_Error('url', 'Некоректна адреса.');
-        $host = strtolower((string)wp_parse_url($url, PHP_URL_HOST));
-        if (!$host || $host === 'localhost' || substr($host, -6) === '.local') return new WP_Error('host', 'Локальні адреси заборонені.');
-        $ip = gethostbyname($host);
-        if ($ip === $host || !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return new WP_Error('ip', 'Приватні IP заборонені.');
+        $url = esc_url_raw(trim((string) $url), array('http', 'https'));
+        if (!$url || !UAP50_Data::is_safe_remote_url($url)) {
+            return new WP_Error('uap50_unsafe_url', 'Адреса некоректна або веде на приватну/зарезервовану мережу.');
+        }
         return $url;
     }
 
+    /**
+     * Fetch public HTML/XML/text and follow a small number of validated redirects.
+     * Redirect targets are revalidated before every request.
+     */
     private function fetch($url) {
-        $safe = $this->valid_url($url);
-        if (is_wp_error($safe)) return $safe;
-        $r = wp_safe_remote_get($safe, array('timeout'=>18,'redirection'=>0,'limit_response_size'=>2500000,'headers'=>array('User-Agent'=>'UA-Parser/5.0 (+WordPress)')));
-        if (is_wp_error($r)) return $r;
-        $code = (int)wp_remote_retrieve_response_code($r);
-        if ($code < 200 || $code > 299) return new WP_Error('http', 'HTTP '.$code);
-        return (string)wp_remote_retrieve_body($r);
+        $target = $url;
+        $visited = array();
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $safe = $this->valid_url($target);
+            if (is_wp_error($safe)) return $safe;
+            if (isset($visited[$safe])) return new WP_Error('uap50_redirect_loop', 'Виявлено цикл перенаправлень.');
+            $visited[$safe] = true;
+            $response = wp_safe_remote_get($safe, array(
+                'timeout' => 20,
+                'redirection' => 0,
+                'limit_response_size' => 2500000,
+                'headers' => array('User-Agent' => 'UA-Parser/5.0 (+WordPress)')
+            ));
+            if (is_wp_error($response)) return $response;
+            $code = (int) wp_remote_retrieve_response_code($response);
+            if (in_array($code, array(301, 302, 303, 307, 308), true)) {
+                $location = wp_remote_retrieve_header($response, 'location');
+                if (!$location) return new WP_Error('uap50_redirect', 'Сайт повернув перенаправлення без адреси.');
+                $target = $this->absolute($location, $safe);
+                if (!$target) return new WP_Error('uap50_redirect', 'Некоректна адреса перенаправлення.');
+                continue;
+            }
+            if ($code < 200 || $code > 299) return new WP_Error('uap50_http', 'Сайт повернув HTTP ' . $code . '.');
+            $body = (string) wp_remote_retrieve_body($response);
+            if ($body === '') return new WP_Error('uap50_empty', 'Сайт повернув порожню відповідь.');
+            return $body;
+        }
+        return new WP_Error('uap50_redirect_limit', 'Перевищено ліміт перенаправлень (4).');
     }
 
     private function dom($html) {
