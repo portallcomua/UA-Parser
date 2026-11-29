@@ -562,7 +562,7 @@ UAP50JS;
             header('Content-Disposition: attachment; filename=ua-parser-rozetka-external-excel.csv');
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, array('Категорія_джерела','Назва_товару','Ціна','Валюта','Наявність','Кількість','Артикул','Бренд','Фото','Опис','Характеристики','Посилання_джерела'), $delimiter);
+            fputcsv($out, array('Категорія','Назва товару','Ціна','Валюта','Наявність','Кількість','Артикул','Бренд','Фото','Опис','Характеристики','Посилання_джерела'), $delimiter);
             foreach ($items as $item) {
                 $attrs = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
                 $variants = isset($item['variations']) && is_array($item['variations']) && $item['variations'] ? $item['variations'] : array(null);
