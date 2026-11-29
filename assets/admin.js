@@ -40,6 +40,9 @@ jQuery(function ($) {
             html += '<details class="uap50-editor"><summary>Редагувати матеріал і галерею</summary>';
             html += '<label>' + tr('Назва','Title') + '<input class="uap50-edit-title" value="' + esc(item.title || '') + '"></label>';
             html += '<label>' + tr('Опис','Description') + '<textarea class="uap50-edit-description">' + esc(item.description || '') + '</textarea></label>';
+            html += '<label>' + tr('Короткий опис','Short description') + '<textarea class="uap50-edit-short-description">' + esc(item.short_description || '') + '</textarea></label>';
+            html += '<label>' + tr('Категорії — через кому','Categories — comma-separated') + '<input class="uap50-edit-categories" value="' + esc((item.categories || []).join(', ')) + '"></label>';
+            html += '<label>' + tr('Мітки — через кому','Tags — comma-separated') + '<input class="uap50-edit-tags" value="' + esc((item.tags || []).join(', ')) + '"></label>';
             html += '<label>' + tr('Ціна','Price') + '<input class="uap50-edit-price" value="' + esc(item.price || '') + '"></label>';
             html += '<label>' + tr('Фото галереї — одне URL на рядок','Gallery images — one URL per line') + '<textarea class="uap50-edit-images">' + esc((item.images || []).join('\n')) + '</textarea></label>';
             html += '<label>' + tr('Атрибути — JSON','Attributes — JSON') + '<textarea class="uap50-edit-attributes">' + esc(JSON.stringify(item.attributes || {}, null, 2)) + '</textarea></label>';
