@@ -65,6 +65,7 @@ $html = <<<'HTML'
   ]
 }
 </script>
+<script type="application/json">{"product":{"options":[{"name":"Color"},{"name":"Size"}],"variants":[{"sku":"JKT-YELLOW-S","option1":"Yellow","option2":"S","price":"1200.00"}]}}</script>
 </head>
 <body>
 <main>
@@ -92,8 +93,9 @@ check(isset($item['attributes']['sku']) && in_array('JKT-001', $item['attributes
 check(isset($item['attributes']['brand']) && in_array('UA Demo', $item['attributes']['brand'], true), 'brand is extracted from JSON-LD');
 check(isset($item['attributes']['size']) && in_array('M', $item['attributes']['size'], true), 'WooCommerce size option values are normalized');
 check(isset($item['attributes']['color']) && in_array('Red', $item['attributes']['color'], true), 'swatch color values are extracted');
-check(count($item['variations']) === 3, 'ProductGroup and embedded WooCommerce variants are extracted');
+check(count($item['variations']) === 4, 'ProductGroup, WooCommerce and Shopify-style variants are extracted');
 check(isset($item['attributes']['color']) && in_array('Green', $item['attributes']['color'], true), 'embedded variation attributes are merged into product attributes');
+check(isset($item['attributes']['color']) && in_array('Yellow', $item['attributes']['color'], true), 'Shopify-style option names are normalized to standard attributes');
 check(count($item['links']) === 1, 'internal source links are collected');
 check(UAP50_Data::is_safe_remote_url('http://127.0.0.1/private') === false, 'private IPv4 destinations are rejected');
 check(UAP50_Data::is_safe_remote_url('http://[::1]/private') === false, 'private IPv6 destinations are rejected');
