@@ -78,6 +78,7 @@ final class UA_Parser_50 {
             </section>
             <section class="uap50-card">
                 <h2>Зібрані дані</h2>
+                <label for="uap50-source-filter">Тип джерела <select id="uap50-source-filter"><option value="all">Усі типи</option><option value="product">Товари</option><option value="article">Статті та новини</option><option value="business">Бізнеси й послуги</option><option value="ad">Оголошення</option><option value="listing">Інші списки</option></select></label>
                 <details class="uap50-results-toggle" open><summary>Результати збору — показати / сховати</summary><div id="uap50-results"><p>Поки немає результатів.</p></div></details>
                 <div class="uap50-row uap50-actions">
                     <button class="button" id="uap50-export" disabled>Експорт CSV</button><label>Роздільник CSV <input id="uap50-delimiter" type="text" value=";" maxlength="1" style="width:42px"></label><select id="uap50-export-profile"><option value="prom">Prom</option><option value="rozetka">Rozetka</option><option value="opencart">OpenCart</option><option value="virtuemart">VirtueMart</option><option value="joomshopping">JoomShopping</option><option value="woocommerce">WooCommerce</option><option value="wordpress">WordPress</option></select><button class="button" id="uap50-export-profile-btn" disabled>Експорт за профілем</button>
@@ -113,6 +114,13 @@ final class UA_Parser_50 {
                 'Виберіть профіль' => 'Select a profile',
                 'Очікування' => 'Waiting',
                 'Зібрані дані' => 'Collected data',
+                'Тип джерела' => 'Source type',
+                'Усі типи' => 'All types',
+                'Товари' => 'Products',
+                'Статті та новини' => 'Articles and news',
+                'Бізнеси й послуги' => 'Businesses and services',
+                'Оголошення' => 'Ads',
+                'Інші списки' => 'Other listings',
                 'Результати збору — показати / сховати' => 'Collection results — show / hide',
                 'Поки немає результатів.' => 'No results yet.',
                 'Експорт CSV' => 'Export CSV',
