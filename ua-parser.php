@@ -113,6 +113,7 @@ final class UA_Parser_50 {
                 'Виберіть профіль' => 'Select a profile',
                 'Очікування' => 'Waiting',
                 'Зібрані дані' => 'Collected data',
+                'Результати збору — показати / сховати' => 'Collection results — show / hide',
                 'Поки немає результатів.' => 'No results yet.',
                 'Експорт CSV' => 'Export CSV',
                 'Роздільник CSV' => 'CSV delimiter',
