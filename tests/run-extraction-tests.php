@@ -10,6 +10,7 @@ class WP_Error {
     public function __construct($code = '', $message = '') { $this->message = $message; }
     public function get_error_message() { return $this->message; }
 }
+function is_wp_error($value) { return $value instanceof WP_Error; }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function esc_url_raw($url, $protocols = null) { return (string) $url; }
 function wp_http_validate_url($url) { return (bool) filter_var($url, FILTER_VALIDATE_URL); }
