@@ -562,7 +562,7 @@ UAP50JS;
                 if (in_array(strtolower((string) $name), array('sku','brand','gtin','gtin13','mpn'), true)) continue;
                 if (!in_array((string) $name, $attribute_names, true) && count($attribute_names) < 20) $attribute_names[] = (string) $name;
             }
-            $header = array('Код_товару','Назва_позиції','Назва_позиції_укр','Опис','Опис_укр','Тип_товару','Ціна','Валюта','Посилання_зображення','Наявність','Виробник','Код_маркування_(GTIN)','Номер_пристрою_(MPN)','Ідентифікатор_товару','Унікальний_ідентифікатор','ID_групи_різновидів','Номер_групи','Назва_групи','Посилання_підрозділу');
+            $header = array('Код_товару','Назва_позиції','Назва_позиції_укр','Опис','Опис_укр','Тип_товару','Ціна','Валюта','Посилання_зображення','Кількість','Наявність','Виробник','Код_маркування_(GTIN)','Номер_пристрою_(MPN)','Ідентифікатор_товару','Унікальний_ідентифікатор','ID_групи_різновидів','Номер_групи','Назва_групи','Посилання_підрозділу');
             foreach ($attribute_names as $unused_name) {
                 $header[] = 'Назва_Характеристики';
                 $header[] = 'Одиниця_виміру_Характеристики';
@@ -917,6 +917,7 @@ new UAP50_Advanced();
 ) !== false) $currency = 'USD';
                     elseif (strpos($price_text, '€') !== false) $currency = 'EUR';
                     elseif (strpos($price_text, '£') !== false) $currency = 'GBP';
+                    if ($currency === '' && !empty($item['price_currency'])) $currency = sanitize_text_field($item['price_currency']);
                     $numeric_price = preg_replace('/[^0-9,.\-]/u', '', $price_text);
                     $comma_pos = strrpos($numeric_price, ','); $dot_pos = strrpos($numeric_price, '.');
                     if ($comma_pos !== false && $dot_pos !== false) {
@@ -942,7 +943,8 @@ new UAP50_Advanced();
                         is_numeric($numeric_price) ? $numeric_price : '',
                         $currency,
                         $images,
-                        '',
+                        isset($item['stock_quantity']) && $item['stock_quantity'] !== '' ? (int) $item['stock_quantity'] : '',
+                        isset($item['availability']) && $item['availability'] === 'instock' ? '+' : (isset($item['availability']) && $item['availability'] === 'outofstock' ? '-' : ''),
                         $brand,
                         $gtin,
                         $mpn,
