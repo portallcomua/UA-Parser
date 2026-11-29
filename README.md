@@ -16,7 +16,7 @@ This is an actively developed branch, not a claim of full completion. The source
 
 ## Current development work (beta.9)
 
-The universal extractor reads HTML and structured data (JSON-LD, Open Graph, microdata), lazy-loaded images, gallery links, native option controls, common swatch attributes, WooCommerce variation JSON and Shopify-style product JSON. It preserves multiple attribute values and variants when the source exposes them. The visual editor supports title, descriptions, price, categories, tags, image URL order, attributes and variations. The first gallery image becomes the featured image. Destination publishing is handled separately; the source CMS is not assumed to be WordPress.
+The universal extractor reads HTML and structured data (JSON-LD, Open Graph, microdata), lazy-loaded images, gallery links, native option controls, common swatch attributes, WooCommerce variation JSON and Shopify-style product JSON. The crawl queue follows same-host detail links found in repeated cards and merges detail-page data back into the listing record; robots.txt and sitemap XML are processed asynchronously. It preserves multiple attribute values and variants when the source exposes them. The visual editor supports title, descriptions, price/currency, categories, tags, image URL order, attributes and variations. Results can be filtered by detected source type (product, article, business, ad or listing). The first gallery image becomes the featured image. Destination publishing is handled separately; the source CMS is not assumed to be WordPress.
 
 ## Project policy
 
