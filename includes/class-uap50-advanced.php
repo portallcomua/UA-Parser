@@ -183,12 +183,18 @@ final class UAP50_Advanced {
         $parsed = $this->dom($html);
         if (!$parsed) return array();
         list($dom, $xp) = $parsed;
-        $cards = $xp->query('//*[@itemtype and contains(@itemtype,"Product")] | //li[contains(concat(" ",normalize-space(@class)," ")," product ")] | //li[contains(concat(" ",normalize-space(@class)," ")," post ")] | //li[contains(concat(" ",normalize-space(@class)," ")," article ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-item ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-layout ")] | //div[contains(concat(" ",normalize-space(@class)," ")," article-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," post-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," news-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," blog-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," listing-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," ad-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," property-card ")] | //article');
+        $cards = $xp->query('//*[@itemtype and contains(@itemtype,"Product")] | //li[contains(concat(" ",normalize-space(@class)," ")," product ")] | //li[contains(concat(" ",normalize-space(@class)," ")," post ")] | //li[contains(concat(" ",normalize-space(@class)," ")," article ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-item ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-layout ")] | //div[contains(concat(" ",normalize-space(@class)," ")," article-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," post-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," news-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," blog-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," listing-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," ad-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," property-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," business-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," company-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," service-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," event-card ")] | //article');
         if (!$cards || !$cards->length) return array();
         $results = array();
         $seen = array();
         foreach ($cards as $card) {
             if (!$card instanceof DOMElement) continue;
+            $card_class = strtolower($card->getAttribute('class'));
+            $card_type = 'listing';
+            if (strpos($card->getAttribute('itemtype'), 'Product') !== false || preg_match('/\\b(product|product-card|product-item|product-layout)\\b/', $card_class)) $card_type = 'product';
+            elseif ($card->tagName === 'article' || preg_match('/\\b(article|post|news|blog)\\b/', $card_class)) $card_type = 'article';
+            elseif (preg_match('/\\b(business|company|service)\\b/', $card_class)) $card_type = 'business';
+            elseif (preg_match('/\\b(ad|advert|property|real-estate)\\b/', $card_class)) $card_type = 'ad';
             // Ignore nested matching wrappers when an outer product card already exists.
             $parent = $card->parentNode;
             $nested = false;
@@ -219,6 +225,15 @@ final class UAP50_Advanced {
             $descNode = $customDescription !== '.' ? $q->query($customDescription, $card)->item(0) : null;
             if (!$descNode) $descNode = $q->query('.//*[@itemprop="description"] | .//p', $card)->item(0);
             $description = $descNode ? trim(preg_replace('/\s+/u', ' ', $descNode->textContent)) : '';
+            $published_node = $q->query('.//time[@datetime]/@datetime | .//*[@itemprop="datePublished"]/@content', $card)->item(0);
+            $published_at = $published_node ? trim($published_node->nodeValue) : '';
+            $currency_node = $q->query('.//*[@itemprop="priceCurrency"]/@content | .//*[@itemprop="priceCurrency"]', $card)->item(0);
+            $price_currency = $currency_node ? sanitize_text_field(trim($currency_node->nodeValue ?: $currency_node->textContent)) : '';
+            $availability_node = $q->query('.//*[@itemprop="availability"]/@href | .//*[@itemprop="availability"]/@content', $card)->item(0);
+            $availability_raw = $availability_node ? $availability_node->nodeValue : '';
+            $availability = stripos($availability_raw, 'InStock') !== false ? 'instock' : (stripos($availability_raw, 'OutOfStock') !== false ? 'outofstock' : '');
+            $stock_node = $q->query('.//*[@itemprop="inventoryLevel"]/@content | .//*[@itemprop="inventoryLevel"]', $card)->item(0);
+            $stock_quantity = $stock_node && is_numeric($stock_node->nodeValue ?: $stock_node->textContent) ? max(0, (int) ($stock_node->nodeValue ?: $stock_node->textContent)) : '';
             $images = array();
             $imageParts = !empty($selectors['image']) ? preg_split('/\s+/', trim($selectors['image'])) : array();
             $customImage = $imageParts ? '.' . $this->css_to_xpath(end($imageParts)) : '';
@@ -257,6 +272,18 @@ final class UAP50_Advanced {
                     if (!in_array($selected_value, $attrs[$field], true)) $attrs[$field][] = $selected_value;
                 }
             }
+            $categories = array();
+            foreach ($q->query('.//*[@itemprop="category"] | .//*[@class and contains(translate(@class,"BREADCRUMB","breadcrumb"),"breadcrumb")]//a', $card) as $category_node) {
+                $category_value = sanitize_text_field(trim($category_node->textContent));
+                if ($category_value !== '' && !in_array($category_value, $categories, true)) $categories[] = $category_value;
+                if (count($categories) >= 8) break;
+            }
+            $tags = array();
+            foreach ($q->query('.//*[@rel="tag"] | .//meta[@property="article:tag"]/@content', $card) as $tag_node) {
+                $tag_value = sanitize_text_field(trim($tag_node instanceof DOMAttr ? $tag_node->value : $tag_node->textContent));
+                if ($tag_value !== '' && !in_array($tag_value, $tags, true)) $tags[] = $tag_value;
+                if (count($tags) >= 20) break;
+            }
             $canonical = untrailingslashit($source);
             if (isset($seen[$canonical])) continue;
             $seen[$canonical] = true;
@@ -265,12 +292,17 @@ final class UAP50_Advanced {
                 'source_url' => esc_url_raw($source),
                 'title' => sanitize_text_field($title),
                 'description' => wp_kses_post($description),
+                'short_description' => wp_kses_post($description),
+                'published_at' => sanitize_text_field($published_at),
                 'price' => sanitize_text_field($price),
+                'price_currency' => $price_currency,
+                'availability' => $availability,
+                'stock_quantity' => $stock_quantity,
                 'images' => $images,
                 'attributes' => $attrs,
-                'categories' => array(),
-                'tags' => array(),
-                'content_type' => 'product'
+                'categories' => $categories,
+                'tags' => $tags,
+                'content_type' => $card_type
             );
             if (count($results) >= 100) break;
         }
