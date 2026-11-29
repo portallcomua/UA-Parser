@@ -533,6 +533,7 @@ UAP50JS;
             $row['categories'] = array_values(array_unique(array_filter(array_map('sanitize_text_field', (array) (isset($row['categories']) ? $row['categories'] : array())))));
             $row['tags'] = array_values(array_unique(array_filter(array_map('sanitize_text_field', (array) (isset($row['tags']) ? $row['tags'] : array())))));
             $row['price'] = sanitize_text_field(isset($row['price'])?$row['price']:'');
+            $row['price_currency'] = strtoupper(sanitize_text_field(isset($row['price_currency'])?$row['price_currency']:''));
             $variations = array();
             foreach (array_slice((array)(isset($row['variations'])?$row['variations']:array()),0,200) as $variant) {
                 if (!is_array($variant)) continue;
@@ -559,6 +560,7 @@ UAP50JS;
                 'categories' => $row['categories'],
                 'tags' => $row['tags'],
                 'price' => $row['price'],
+                'price_currency' => $row['price_currency'],
                 'images' => $images,
                 'attributes' => $attributes,
                 'variations' => $variations
