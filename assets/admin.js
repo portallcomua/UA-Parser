@@ -114,7 +114,7 @@ jQuery(function ($) {
         call('uap50_crawl', {url: url}).done(function(response) {
             if (!response.success) return log(response.data && response.data.message ? response.data.message : tr('Помилка обходу.','Crawl failed.'));
             collected = response.data.items || []; window.UAP50Collected = collected; render(); progress(100, tr('Обхід завершено','Crawl completed'));
-            log(tr('Перевірено сторінок: ','Pages checked: ') + response.data.scanned + '; '+tr('додано нових матеріалів: ','new items added: ')+' + response.data.added + '.');
+            log(tr('Перевірено сторінок: ','Pages checked: ') + response.data.scanned + '; ' + tr('додано нових матеріалів: ','new items added: ') + response.data.added + '.');
         }).fail(function(xhr) { progress(0, tr('Помилка','Error')); log(xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data.message : tr('Не вдалося обійти сторінки.','Could not crawl pages.')); });
     });
 
