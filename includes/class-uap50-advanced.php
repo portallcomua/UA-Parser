@@ -449,48 +449,130 @@ UAP50JS;
         wp_send_json_success(array('active'=>empty($q['done']),'scanned'=>(int)$q['scanned'],'remaining'=>count($q['queue']),'added'=>(int)$q['added'],'url'=>isset($q['start_url'])?$q['start_url']:''));
     }
 
-    public function queue_step() {
-        $this->auth(); $uid=get_current_user_id(); $key=self::QUEUE.$uid; $q=get_transient($key);
-        if (!is_array($q)) wp_send_json_error(array('message'=>'Чергу не запущено.'),400);
-        $limit=isset($_POST['batch'])?min(5,max(1,(int)$_POST['batch'])):1; $items=get_transient(self::ITEMS.$uid); if (!is_array($items)) $items=array();
-        for ($i=0;$i<$limit && !empty($q['queue']);$i++) {
-            $url=array_shift($q['queue']); if (isset($q['seen'][$url])) continue; $q['seen'][$url]=1;
-            $html=$this->fetch($url); $q['scanned']++;
-            if (is_wp_error($html)) { $q['errors'][]=$url.' — '.$html->get_error_message(); continue; }
-            $page_url = $this->last_fetched_url ? $this->last_fetched_url : $url;
-            $pageSelectors = isset($q['selectors']) ? $q['selectors'] : array();
-            $listingItems = $this->extract_listing_items($html, $page_url, $pageSelectors);
-            if ($listingItems) {
-                foreach ($listingItems as $item) {
-                    $exists = false;
-                    foreach ($items as $old) if (!empty($old['source_url']) && untrailingslashit($old['source_url']) === untrailingslashit($item['source_url'])) { $exists = true; break; }
-                    if (!$exists) { $items[] = $item; $q['added']++; }
-                }
-            } else {
-                $item = $this->extract_item($html, $page_url, $pageSelectors);
-                if (is_wp_error($item)) { $q['errors'][] = $url . ' — помилка HTML'; continue; }
-                $exists = false;
-                foreach ($items as $old) if (!empty($old['source_url']) && untrailingslashit($old['source_url']) === untrailingslashit($item['source_url'])) { $exists = true; break; }
-                if (!$exists && !empty($item['title'])) { $items[] = $item; $q['added']++; }
+    private function merge_collected_item(&$items, $new_item, &$added) {
+        if (!is_array($new_item) || empty($new_item['source_url'])) return;
+        $new_source = untrailingslashit($new_item['source_url']);
+        foreach ($items as $index => $old_item) {
+            if (empty($old_item['source_url']) || untrailingslashit($old_item['source_url']) !== $new_source) continue;
+            $merged = $old_item;
+            foreach (array('title','description','short_description','published_at','price','price_currency','availability','stock_quantity','content_type') as $field) {
+                if (isset($new_item[$field]) && $new_item[$field] !== '' && $new_item[$field] !== null) $merged[$field] = $new_item[$field];
             }
-            $parsed=$this->dom($html); if ($parsed) {
-                $xp=$parsed[1]; $baseHost=strtolower((string)wp_parse_url($page_url,PHP_URL_HOST));
-                $next=$xp->query('//link[contains(concat(" ",normalize-space(@rel)," ")," next ")]/@href')->item(0);
-                if ($next) { $n=$this->absolute($next->nodeValue,$page_url); if ($n && strtolower((string)wp_parse_url($n,PHP_URL_HOST))===$baseHost && empty($q['seen'][$n])) $q['queue'][]=$n; }
-                foreach ($xp->query('//a[@href]') as $a) {
-                    $href=$this->absolute($a->getAttribute('href'),$page_url); if (!$href || strtolower((string)wp_parse_url($href,PHP_URL_HOST))!==$baseHost || isset($q['seen'][$href])) continue;
-                    $label=strtolower(trim($a->textContent)); $path=(string)wp_parse_url($href,PHP_URL_PATH); $query=(string)wp_parse_url($href,PHP_URL_QUERY); $parentClass=$a->parentNode instanceof DOMElement ? strtolower($a->parentNode->getAttribute('class')) : '';
-                    $inProductCard = preg_match('/(product|item-product|product-card|product-item)/i', $parentClass);
-                    $paginationLink = preg_match('/(page|pagina|страниц|next|наступ|older|›|»|page=|paged=|offset=|pagination)/iu', $label.' '.$path.' '.$query.' '.$parentClass);
-                    $categoryLink = preg_match('/(category|catalog|collection|subcategory|sub-category|product-category|shop-category|категор|каталог|колекц)/iu', $label.' '.$path.' '.$parentClass);
-                    if (($paginationLink || ($categoryLink && !$inProductCard)) && count($q['seen'])+count($q['queue'])<500) $q['queue'][]=$href;
+            foreach (array('images','categories','tags','links') as $field) {
+                $fresh = isset($new_item[$field]) ? (array) $new_item[$field] : array();
+                $prior = isset($old_item[$field]) ? (array) $old_item[$field] : array();
+                $merged[$field] = array_values(array_unique(array_merge($fresh, $prior)));
+            }
+            $old_attrs = isset($old_item['attributes']) && is_array($old_item['attributes']) ? $old_item['attributes'] : array();
+            $new_attrs = isset($new_item['attributes']) && is_array($new_item['attributes']) ? $new_item['attributes'] : array();
+            $merged_attrs = $old_attrs;
+            foreach ($new_attrs as $name => $values) {
+                $values = (array) $values;
+                $prior = isset($merged_attrs[$name]) ? (array) $merged_attrs[$name] : array();
+                $merged_attrs[$name] = array_values(array_unique(array_merge($values, $prior)));
+            }
+            $merged['attributes'] = $merged_attrs;
+            if (!empty($new_item['variations'])) $merged['variations'] = $new_item['variations'];
+            if (empty($merged['id'])) $merged['id'] = !empty($old_item['id']) ? $old_item['id'] : wp_generate_uuid4();
+            $items[$index] = $merged;
+            return;
+        }
+        $items[] = $new_item;
+        $added++;
+    }
+
+    public function queue_step() {
+        $this->auth();
+        $uid = get_current_user_id();
+        $key = self::QUEUE . $uid;
+        $q = get_transient($key);
+        if (!is_array($q)) wp_send_json_error(array('message' => 'Чергу не запущено.'), 400);
+        $limit = isset($_POST['batch']) ? min(5, max(1, (int) $_POST['batch'])) : 1;
+        $items = get_transient(self::ITEMS . $uid);
+        if (!is_array($items)) $items = array();
+
+        for ($i = 0; $i < $limit && !empty($q['queue']); $i++) {
+            $url = array_shift($q['queue']);
+            $url_key = untrailingslashit($url);
+            if (isset($q['seen'][$url_key])) continue;
+            $q['seen'][$url_key] = 1;
+            $html = $this->fetch($url);
+            $q['scanned']++;
+            if (is_wp_error($html)) {
+                $q['errors'][] = $url . ' — ' . $html->get_error_message();
+                continue;
+            }
+            $page_url = $this->last_fetched_url ? $this->last_fetched_url : $url;
+            $page_host = strtolower((string) wp_parse_url($page_url, PHP_URL_HOST));
+            $page_selectors = isset($q['selectors']) ? $q['selectors'] : array();
+            $listing_items = $this->extract_listing_items($html, $page_url, $page_selectors);
+            $has_current_detail = false;
+
+            foreach ($listing_items as $listing_item) {
+                if (empty($listing_item['source_url'])) continue;
+                $target = esc_url_raw($listing_item['source_url']);
+                $target_key = untrailingslashit($target);
+                if ($target_key === $url_key || $target_key === untrailingslashit($page_url)) {
+                    $has_current_detail = true;
+                } else {
+                    $target_host = strtolower((string) wp_parse_url($target, PHP_URL_HOST));
+                    if ($target_host === $page_host && empty($q['seen'][$target_key]) && !in_array($target, $q['queue'], true) && count($q['seen']) + count($q['queue']) < 500) {
+                        // Visit each product/article/ad detail page after collecting its listing card.
+                        $q['queue'][] = $target;
+                    }
+                }
+                $this->merge_collected_item($items, $listing_item, $q['added']);
+            }
+
+            // A detail page may also contain related cards. Always extract the page itself
+            // when its own URL appears as a card, or when no repeated cards were detected.
+            if (!$listing_items || $has_current_detail) {
+                $detail_item = $this->extract_item($html, $page_url, $page_selectors);
+                if (is_wp_error($detail_item)) {
+                    $q['errors'][] = $url . ' — ' . $detail_item->get_error_message();
+                } elseif (!empty($detail_item['title'])) {
+                    $this->merge_collected_item($items, $detail_item, $q['added']);
+                }
+            }
+
+            $parsed = $this->dom($html);
+            if ($parsed) {
+                $xp = $parsed[1];
+                $next = $xp->query('//link[contains(concat(" ",normalize-space(@rel)," ")," next ")]/@href')->item(0);
+                if ($next) {
+                    $next_url = $this->absolute($next->nodeValue, $page_url);
+                    $next_key = untrailingslashit($next_url);
+                    if ($next_url && strtolower((string) wp_parse_url($next_url, PHP_URL_HOST)) === $page_host && empty($q['seen'][$next_key]) && !in_array($next_url, $q['queue'], true) && count($q['seen']) + count($q['queue']) < 500) $q['queue'][] = $next_url;
+                }
+                foreach ($xp->query('//a[@href]') as $anchor) {
+                    $href = $this->absolute($anchor->getAttribute('href'), $page_url);
+                    if (!$href || strtolower((string) wp_parse_url($href, PHP_URL_HOST)) !== $page_host) continue;
+                    $href_key = untrailingslashit($href);
+                    if (isset($q['seen'][$href_key]) || in_array($href, $q['queue'], true)) continue;
+                    $label = strtolower(trim($anchor->textContent));
+                    $path = (string) wp_parse_url($href, PHP_URL_PATH);
+                    $query = (string) wp_parse_url($href, PHP_URL_QUERY);
+                    $parent_class = $anchor->parentNode instanceof DOMElement ? strtolower($anchor->parentNode->getAttribute('class')) : '';
+                    $in_product_card = preg_match('/(product|item-product|product-card|product-item)/i', $parent_class);
+                    $pagination_link = preg_match('/(page|pagina|страниц|next|наступ|older|›|»|page=|paged=|offset=|pagination)/iu', $label . ' ' . $path . ' ' . $query . ' ' . $parent_class);
+                    $category_link = preg_match('/(category|catalog|collection|subcategory|sub-category|product-category|shop-category|категор|каталог|колекц)/iu', $label . ' ' . $path . ' ' . $parent_class);
+                    if (($pagination_link || ($category_link && !$in_product_card)) && count($q['seen']) + count($q['queue']) < 500) $q['queue'][] = $href;
                 }
             }
         }
-        $q['queue']=array_values(array_unique(array_slice($q['queue'],0,500)));
-        $q['done']=empty($q['queue']) || $q['scanned']>=500;
-        set_transient($key,$q,DAY_IN_SECONDS); set_transient(self::ITEMS.$uid,$items,DAY_IN_SECONDS);
-        wp_send_json_success(array('scanned'=>$q['scanned'],'added'=>$q['added'],'remaining'=>count($q['queue']),'done'=>$q['done'],'errors'=>count($q['errors']),'error_messages'=>array_slice($q['errors'],-10),'items'=>$items));
+        $q['queue'] = array_values(array_unique(array_slice($q['queue'], 0, 500)));
+        $q['done'] = empty($q['queue']) || $q['scanned'] >= 500;
+        set_transient($key, $q, DAY_IN_SECONDS);
+        set_transient(self::ITEMS . $uid, $items, DAY_IN_SECONDS);
+        wp_send_json_success(array(
+            'scanned' => $q['scanned'],
+            'added' => $q['added'],
+            'remaining' => count($q['queue']),
+            'done' => $q['done'],
+            'errors' => count($q['errors']),
+            'error_messages' => array_slice($q['errors'], -10),
+            'items' => $items
+        ));
     }
 
     public function profile_save() {
