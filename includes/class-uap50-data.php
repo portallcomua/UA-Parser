@@ -109,6 +109,10 @@ final class UAP50_Data {
         if (!$title) $title = self::text(isset($structured['name']) ? $structured['name'] : (isset($structured['headline']) ? $structured['headline'] : ''));
         $description = $get('description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content','//*[@itemprop="description"]','//article','//main'));
         if (!$description && !empty($structured['description'])) $description = self::text($structured['description']);
+        $short_description = $get('short_description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content','//*[@itemprop="description"]'));
+        if (!$short_description && $description) $short_description = function_exists('mb_substr') ? mb_substr($description, 0, 320) : substr($description, 0, 320);
+        $published_at = $get('published_at', array('//meta[@property="article:published_time"]/@content','//meta[@name="date"]/@content','//time[@datetime]/@datetime','//time[@content]/@content'));
+        if (!$published_at && !empty($structured['datePublished'])) $published_at = self::text($structured['datePublished']);
         $price = $get('price', array('//*[@itemprop="price"]/@content','//*[@itemprop="price"]','//meta[@property="product:price:amount"]/@content','//*[contains(translate(@class,"PRICE","price"),"price")]'));
         $offers = isset($structured['offers']) ? $structured['offers'] : array();
         if (!$price && $offers) {
@@ -236,7 +240,7 @@ final class UAP50_Data {
         }
         return array(
             'id'=>wp_generate_uuid4(), 'source_url'=>esc_url_raw($source), 'title'=>sanitize_text_field($title),
-            'description'=>wp_kses_post($description), 'price'=>sanitize_text_field($price),
+            'description'=>wp_kses_post($description), 'short_description'=>wp_kses_post($short_description), 'published_at'=>sanitize_text_field($published_at), 'price'=>sanitize_text_field($price),
             'images'=>array_values(array_unique($images)), 'attributes'=>$attrs, 'variations'=>$variants,
             'categories'=>$categories, 'tags'=>$tags, 'links'=>$links,
             'content_type'=>!empty($structured['@type']) ? sanitize_key(is_array($structured['@type']) ? reset($structured['@type']) : $structured['@type']) : 'page'
@@ -307,9 +311,14 @@ final class UAP50_Data {
         $product->set_name(sanitize_text_field(isset($item['title']) ? $item['title'] : 'Без назви'));
         $product->set_status($status);
         $product->set_description(wp_kses_post(isset($item['description']) ? $item['description'] : ''));
+        if (method_exists($product, 'set_short_description')) $product->set_short_description(wp_kses_post(isset($item['short_description']) ? $item['short_description'] : ''));
+        if (!empty($item['published_at']) && strtotime($item['published_at'])) $product->set_date_created(gmdate('Y-m-d H:i:s', strtotime($item['published_at'])));
         $price = self::price(isset($item['price']) ? $item['price'] : '');
         if (!$is_variable && $price !== '') $product->set_regular_price($price);
         $product->update_meta_data('_uap50_source_url', $source);
+        $variation_attribute_keys = array();
+        foreach ($variations as $variant_row) if (!empty($variant_row['attributes']) && is_array($variant_row['attributes'])) foreach (array_keys($variant_row['attributes']) as $variant_key) $variation_attribute_keys[] = sanitize_title($variant_key);
+        $variation_attribute_keys = array_values(array_unique($variation_attribute_keys));
         $wc_attributes = array(); $position = 0;
         foreach ($attributes as $name=>$values) {
             if (strtolower($name) === 'sku') continue;
@@ -317,7 +326,7 @@ final class UAP50_Data {
             if (!$values) continue;
             $a = new WC_Product_Attribute();
             $a->set_id(0); $a->set_name(sanitize_text_field($name)); $a->set_options($values);
-            $a->set_position($position++); $a->set_visible(true); $a->set_variation($is_variable);
+            $a->set_position($position++); $a->set_visible(true); $a->set_variation($is_variable && in_array(sanitize_title($name), $variation_attribute_keys, true));
             $wc_attributes[] = $a;
             $product->update_meta_data('uap50_' . sanitize_key($name), implode(' | ', $values));
         }
