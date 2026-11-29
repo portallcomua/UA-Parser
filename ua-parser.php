@@ -78,7 +78,7 @@ final class UA_Parser_50 {
             </section>
             <section class="uap50-card">
                 <h2>Зібрані дані</h2>
-                <div id="uap50-results"><p>Поки немає результатів.</p></div>
+                <details class="uap50-results-toggle" open><summary>Результати збору — показати / сховати</summary><div id="uap50-results"><p>Поки немає результатів.</p></div></details>
                 <div class="uap50-row uap50-actions">
                     <button class="button" id="uap50-export" disabled>Експорт CSV</button><label>Роздільник CSV <input id="uap50-delimiter" type="text" value=";" maxlength="1" style="width:42px"></label><select id="uap50-export-profile"><option value="prom">Prom</option><option value="rozetka">Rozetka</option><option value="opencart">OpenCart</option><option value="virtuemart">VirtueMart</option><option value="joomshopping">JoomShopping</option><option value="woocommerce">WooCommerce</option><option value="wordpress">WordPress</option></select><button class="button" id="uap50-export-profile-btn" disabled>Експорт за профілем</button>
                     <select id="uap50-type">
