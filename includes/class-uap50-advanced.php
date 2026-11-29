@@ -9,6 +9,7 @@ final class UAP50_Advanced {
     const QUEUE = 'uap50_queue_';
     const ITEMS = 'uap50_items_';
     const PUBLISH = 'uap50_publish_';
+    private $last_fetched_url = '';
 
     public function __construct() {
         add_action('wp_ajax_uap50_preview', array($this, 'preview'));
@@ -28,7 +29,7 @@ final class UAP50_Advanced {
 
     public function assets($hook) {
         if ($hook !== 'toplevel_page_ua-parser') return;
-        wp_enqueue_script('uap50-advanced', plugin_dir_url(dirname(__FILE__)) . 'assets/advanced.js', array('jquery', 'uap50'), '5.0.0-beta.8', true);
+        wp_enqueue_script('uap50-advanced', plugin_dir_url(dirname(__FILE__)) . 'assets/advanced.js', array('jquery', 'uap50'), '5.0.0-beta.9', true);
     }
 
     private function auth() {
@@ -74,6 +75,7 @@ final class UAP50_Advanced {
             if ($code < 200 || $code > 299) return new WP_Error('uap50_http', 'Сайт повернув HTTP ' . $code . '.');
             $body = (string) wp_remote_retrieve_body($response);
             if ($body === '') return new WP_Error('uap50_empty', 'Сайт повернув порожню відповідь.');
+            $this->last_fetched_url = $safe;
             return $body;
         }
         return new WP_Error('uap50_redirect_limit', 'Перевищено ліміт перенаправлень (4).');
@@ -338,7 +340,7 @@ private function css_to_xpath($css) {
             $remove=array(); foreach ($node->attributes as $a) if (stripos($a->name,'on')===0 || $a->name==='srcdoc') $remove[]=$a->name;
             foreach ($remove as $name) $node->removeAttribute($name);
         }
-        $base=$dom->createElement('base'); $base->setAttribute('href',esc_url($url));
+        $base=$dom->createElement('base'); $base->setAttribute('href',esc_url($this->last_fetched_url ? $this->last_fetched_url : $url));
         $head=$dom->getElementsByTagName('head')->item(0); if ($head) $head->insertBefore($base,$head->firstChild);
         $scriptCode = <<<'UAP50JS'
 (function(){
@@ -455,8 +457,9 @@ UAP50JS;
             $url=array_shift($q['queue']); if (isset($q['seen'][$url])) continue; $q['seen'][$url]=1;
             $html=$this->fetch($url); $q['scanned']++;
             if (is_wp_error($html)) { $q['errors'][]=$url.' — '.$html->get_error_message(); continue; }
+            $page_url = $this->last_fetched_url ? $this->last_fetched_url : $url;
             $pageSelectors = isset($q['selectors']) ? $q['selectors'] : array();
-            $listingItems = $this->extract_listing_items($html, $url, $pageSelectors);
+            $listingItems = $this->extract_listing_items($html, $page_url, $pageSelectors);
             if ($listingItems) {
                 foreach ($listingItems as $item) {
                     $exists = false;
@@ -464,18 +467,18 @@ UAP50JS;
                     if (!$exists) { $items[] = $item; $q['added']++; }
                 }
             } else {
-                $item = $this->extract_item($html, $url, $pageSelectors);
+                $item = $this->extract_item($html, $page_url, $pageSelectors);
                 if (is_wp_error($item)) { $q['errors'][] = $url . ' — помилка HTML'; continue; }
                 $exists = false;
                 foreach ($items as $old) if (!empty($old['source_url']) && untrailingslashit($old['source_url']) === untrailingslashit($item['source_url'])) { $exists = true; break; }
                 if (!$exists && !empty($item['title'])) { $items[] = $item; $q['added']++; }
             }
             $parsed=$this->dom($html); if ($parsed) {
-                $xp=$parsed[1]; $baseHost=strtolower((string)wp_parse_url($url,PHP_URL_HOST));
+                $xp=$parsed[1]; $baseHost=strtolower((string)wp_parse_url($page_url,PHP_URL_HOST));
                 $next=$xp->query('//link[contains(concat(" ",normalize-space(@rel)," ")," next ")]/@href')->item(0);
-                if ($next) { $n=$this->absolute($next->nodeValue,$url); if ($n && strtolower((string)wp_parse_url($n,PHP_URL_HOST))===$baseHost && empty($q['seen'][$n])) $q['queue'][]=$n; }
+                if ($next) { $n=$this->absolute($next->nodeValue,$page_url); if ($n && strtolower((string)wp_parse_url($n,PHP_URL_HOST))===$baseHost && empty($q['seen'][$n])) $q['queue'][]=$n; }
                 foreach ($xp->query('//a[@href]') as $a) {
-                    $href=$this->absolute($a->getAttribute('href'),$url); if (!$href || strtolower((string)wp_parse_url($href,PHP_URL_HOST))!==$baseHost || isset($q['seen'][$href])) continue;
+                    $href=$this->absolute($a->getAttribute('href'),$page_url); if (!$href || strtolower((string)wp_parse_url($href,PHP_URL_HOST))!==$baseHost || isset($q['seen'][$href])) continue;
                     $label=strtolower(trim($a->textContent)); $path=(string)wp_parse_url($href,PHP_URL_PATH); $query=(string)wp_parse_url($href,PHP_URL_QUERY); $parentClass=$a->parentNode instanceof DOMElement ? strtolower($a->parentNode->getAttribute('class')) : '';
                     $inProductCard = preg_match('/(product|item-product|product-card|product-item)/i', $parentClass);
                     $paginationLink = preg_match('/(page|pagina|страниц|next|наступ|older|›|»|page=|paged=|offset=|pagination)/iu', $label.' '.$path.' '.$query.' '.$parentClass);
