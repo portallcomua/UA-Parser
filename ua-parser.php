@@ -37,12 +37,14 @@ final class UA_Parser_50 {
             'ajax' => admin_url('admin-ajax.php'),
             'export' => admin_url('admin-post.php'),
             'nonce' => wp_create_nonce(self::NONCE),
-            'exportNonce' => wp_create_nonce('uap50_export')
+            'exportNonce' => wp_create_nonce('uap50_export'),
+            'language' => strpos(get_locale(), 'uk') === 0 ? 'uk' : 'en'
         ));
     }
 
     public function page() {
         if (!current_user_can('manage_options')) return;
+        ob_start();
         ?>
         <div class="wrap uap50">
             <h1>UA Parser <small>5.0 beta.9</small></h1>
@@ -95,6 +97,38 @@ final class UA_Parser_50 {
             <p class="description">Універсальний збір публічних сторінок, візуальний вибір полів, профілі та імпорт у WordPress/WooCommerce.</p>
         </div>
         <?php
+        $html = ob_get_clean();
+        if (strpos(get_locale(), 'uk') !== 0) {
+            $translations = array(
+                'Збір даних з публічної сторінки та публікація результатів на цьому WordPress-сайті.' => 'Collect data from a public page and publish results on this WordPress site.',
+                'URL сайту або сторінки' => 'Source website or page URL',
+                'Аналізувати' => 'Analyze',
+                'Зібрати сторінку' => 'Collect page',
+                'Зібрати пов’язані сторінки' => 'Collect related pages',
+                'Продовжити чергу' => 'Resume queue',
+                'Візуальний конструктор' => 'Visual selector',
+                'Завантажте попередній перегляд та натисніть на елементи сторінки. Вибрані поля можна зберегти як профіль.' => 'Load the preview and click page elements to select fields. Save the selected fields as a reusable profile.',
+                'Завантажити попередній перегляд' => 'Load page preview',
+                'Зберегти профіль' => 'Save profile',
+                'Виберіть профіль' => 'Select a profile',
+                'Очікування' => 'Waiting',
+                'Зібрані дані' => 'Collected data',
+                'Поки немає результатів.' => 'No results yet.',
+                'Експорт CSV' => 'Export CSV',
+                'Роздільник CSV' => 'CSV delimiter',
+                'Записи WordPress' => 'WordPress posts',
+                'Сторінки WordPress' => 'WordPress pages',
+                'Товари WooCommerce' => 'WooCommerce products',
+                'Чернетка' => 'Draft',
+                'Опублікувати одразу' => 'Publish immediately',
+                'Опублікувати на цьому сайті' => 'Publish to this site',
+                'Журнал' => 'Activity log',
+                'UA Parser готовий.' => 'UA Parser is ready.',
+                'Універсальний збір публічних сторінок, візуальний вибір полів, профілі та імпорт у WordPress/WooCommerce.' => 'Universal public-page collection, visual field selection, reusable profiles and WordPress/WooCommerce import.'
+            );
+            $html = strtr($html, $translations);
+        }
+        echo $html;
     }
 
     private function auth() {
