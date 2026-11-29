@@ -11,7 +11,7 @@
 if (!defined('ABSPATH')) exit;
 
 final class UA_Parser_50 {
-    const VERSION = '5.0.0-beta.6';
+    const VERSION = '5.0.0-beta.9';
     const NONCE = 'uap50_nonce';
     const STORE = 'uap50_items_';
 
@@ -45,7 +45,7 @@ final class UA_Parser_50 {
         if (!current_user_can('manage_options')) return;
         ?>
         <div class="wrap uap50">
-            <h1>UA Parser <small>5.0 beta.6</small></h1>
+            <h1>UA Parser <small>5.0 beta.9</small></h1>
             <p>Збір даних з публічної сторінки та публікація результатів на цьому WordPress-сайті.</p>
             <section class="uap50-card">
                 <label for="uap50-url"><b>URL сайту або сторінки</b></label>
@@ -92,7 +92,7 @@ final class UA_Parser_50 {
                 </div>
             </section>
             <section class="uap50-card"><h2>Журнал</h2><pre id="uap50-log">UA Parser готовий.</pre></section>
-            <p class="description">Beta 3: візуальний селектор, пакетний збір товарів зі сторінок категорій, профілі експорту та публікація.</p>
+            <p class="description">Універсальний збір публічних сторінок, візуальний вибір полів, профілі та імпорт у WordPress/WooCommerce.</p>
         </div>
         <?php
     }
@@ -281,7 +281,10 @@ final class UA_Parser_50 {
         $this->auth();
         $items = $this->results();
         if (!$items) wp_send_json_error(array('message' => 'Немає зібраних даних.'), 400);
-        $selected = isset($_POST['selected']) ? array_map('sanitize_text_field', (array) wp_unslash($_POST['selected'])) : array();
+        $selected = isset($_POST['selected_json']) ? json_decode(wp_unslash($_POST['selected_json']), true) : (isset($_POST['selected']) ? (array) wp_unslash($_POST['selected']) : array());
+        $selection_sent = isset($_POST['selected_present']) || isset($_POST['selected_json']) || isset($_POST['selected']);
+        if ($selection_sent && (!is_array($selected) || !$selected)) wp_send_json_error(array('message' => 'Оберіть хоча б один матеріал для публікації.'), 400);
+        if (!is_array($selected)) $selected = array();
         if ($selected) $items = array_values(array_filter($items, function($item) use ($selected) { return in_array($item['id'], $selected, true); }));
         $type = isset($_POST['post_type']) ? sanitize_key($_POST['post_type']) : 'post';
         $status = isset($_POST['post_status']) ? sanitize_key($_POST['post_status']) : 'draft';
