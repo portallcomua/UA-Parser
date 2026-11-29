@@ -214,6 +214,11 @@ final class UAP50_Advanced {
             $source = $linkNode ? $this->absolute($linkNode->getAttribute('href'), $url) : '';
             if (!$title && $linkNode) $title = trim(preg_replace('/\s+/u', ' ', $linkNode->textContent));
             if (!$title || !$source || !wp_http_validate_url($source)) continue;
+            $safe_source = $this->valid_url($source);
+            if (is_wp_error($safe_source)) continue;
+            $source_host = strtolower((string) wp_parse_url($safe_source, PHP_URL_HOST));
+            $page_host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+            if (!$source_host || !$page_host || $source_host !== $page_host) continue;
             $priceParts = !empty($selectors['price']) ? preg_split('/\s+/', trim($selectors['price'])) : array();
             $customPrice = $priceParts ? '.' . $this->css_to_xpath(end($priceParts)) : '';
             $priceNode = $customPrice !== '.' ? $q->query($customPrice, $card)->item(0) : null;
