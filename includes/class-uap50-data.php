@@ -293,12 +293,29 @@ final class UAP50_Data {
     }
 
     private static function price($raw) {
-        $v = preg_replace('/[^0-9,.]/u', '', (string) $raw);
-        if (substr_count($v, ',') === 1 && strpos($v, '.') === false) $v = str_replace(',', '.', $v);
-        else $v = str_replace(',', '', $v);
-        return is_numeric($v) ? wc_format_decimal($v) : '';
+        $value = html_entity_decode(wp_strip_all_tags((string) $raw), ENT_QUOTES, 'UTF-8');
+        $value = preg_replace('/[^0-9,.\\-]/u', '', $value);
+        if ($value === '' || $value === '-') return '';
+        $comma = strrpos($value, ',');
+        $dot = strrpos($value, '.');
+        if ($comma !== false && $dot !== false) {
+            if ($comma > $dot) {
+                $value = str_replace('.', '', $value);
+                $value = str_replace(',', '.', $value);
+            } else {
+                $value = str_replace(',', '', $value);
+            }
+        } elseif ($comma !== false) {
+            $parts = explode(',', $value);
+            if (count($parts) === 2 && strlen(end($parts)) <= 2) $value = str_replace(',', '.', $value);
+            else $value = str_replace(',', '', $value);
+        } elseif ($dot !== false && substr_count($value, '.') > 1) {
+            $parts = explode('.', $value);
+            $decimal = array_pop($parts);
+            $value = implode('', $parts) . (strlen($decimal) <= 2 ? '.' . $decimal : $decimal);
+        }
+        return is_numeric($value) ? wc_format_decimal($value) : '';
     }
-
     public static function publish_woocommerce($item, $status) {
         if (!class_exists('WooCommerce')) return new WP_Error('uap_wc', 'WooCommerce не активований.');
         $source = esc_url_raw(isset($item['source_url']) ? $item['source_url'] : '');
