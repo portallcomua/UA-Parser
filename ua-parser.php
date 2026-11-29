@@ -2,7 +2,7 @@
 /**
  * Plugin Name: UA Parser
  * Description: Візуальний збір вебконтенту, черга сторінок, CMS-профілі та публікація у WordPress/WooCommerce.
- * Version: 5.0.0-beta.8
+ * Version: 5.0.0-beta.9
  * Author: portallcomua
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -294,7 +294,7 @@ final class UA_Parser_50 {
     }
 
     private function image_id($url, $post_id) {
-        if (!wp_http_validate_url($url)) return 0;
+        if (!UAP50_Data::is_safe_remote_url($url)) return 0;
         require_once ABSPATH . 'wp-admin/includes/media.php';
         require_once ABSPATH . 'wp-admin/includes/file.php';
         require_once ABSPATH . 'wp-admin/includes/image.php';
