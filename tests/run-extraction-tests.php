@@ -86,6 +86,7 @@ HTML;
 $item = UAP50_Data::extract($html, 'https://example.test/products/demo-jacket/');
 check(!is_wp_error($item), 'HTML page is parsed without a source-CMS dependency');
 check($item['title'] === 'Demo Jacket', 'title is extracted from Open Graph metadata');
+check($item['content_type'] === 'product', 'Schema.org Product type is normalized for the UI');
 check($item['short_description'] === 'Short product summary', 'short description is extracted');
 check($item['published_at'] === '2026-10-15T12:30:00+03:00', 'publication date is extracted');
 check($item['price_currency'] === 'UAH', 'price currency is extracted from structured offers');
