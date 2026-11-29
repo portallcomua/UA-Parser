@@ -466,7 +466,7 @@ final class UAP50_Data {
             }
             if ($ids) $product->set_category_ids(array_values(array_unique($ids)));
         }
-        $id = $product->save();
+        try { $id = $product->save(); } catch (Throwable $e) { return new WP_Error('uap_product_save', 'WooCommerce не зберіг товар: ' . $e->getMessage()); }
         if (!$id) return new WP_Error('uap_product', 'Не вдалося створити товар.');
         if (!empty($item['tags'])) wp_set_object_terms($id, array_map('sanitize_text_field',(array)$item['tags']), 'product_tag', false);
         $gallery_ids = array();
@@ -480,6 +480,7 @@ final class UAP50_Data {
             if ($gallery_ids) update_post_meta($id, '_product_image_gallery', implode(',', $gallery_ids));
         }
         $saved_variations = 0;
+        $variation_errors = array();
         if ($is_variable) {
             foreach ($variations as $variant) {
                 if (!is_array($variant) || empty($variant['attributes'])) continue;
@@ -496,12 +497,12 @@ final class UAP50_Data {
                     $vid = self::sideload(self::absolute($variant['image'], $source), $id);
                     if ($vid) $variation->set_image_id($vid);
                 }
-                $variation_id = $variation->save();
-                if ($variation_id) $saved_variations++;
+                try { $variation_id = $variation->save(); if ($variation_id) $saved_variations++; }
+                catch (Throwable $e) { $variation_errors[] = $e->getMessage(); }
             }
             WC_Product_Variable::sync($id);
         }
-        return array('id'=>(int)$id,'title'=>$product->get_name(),'images'=>$image_count,'variations'=>$saved_variations,'duplicate'=>false);
+        return array('id'=>(int)$id,'title'=>$product->get_name(),'images'=>$image_count,'variations'=>$saved_variations,'variation_errors'=>$variation_errors,'duplicate'=>false);
     }
 }
 ) !== false) $price_currency = 'USD';
