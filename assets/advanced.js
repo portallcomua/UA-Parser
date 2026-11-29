@@ -5,6 +5,16 @@ function log(s){var b=$('#uap50-log');b.text('['+new Date().toLocaleTimeString()
 function req(action,data){data=data||{};data.action=action;data.nonce=UAP50.nonce;return $.post(UAP50.ajax,data);}
 function esc(v){return $('<div>').text(v==null?'':String(v)).html();}
 function tr(uk,en){return UAP50.language==='uk'?uk:en;}
+$('#uap50-source-filter').on('change',function(){
+ var selected=$(this).val()||'all';
+ $('#uap50-results .uap50-item').each(function(){
+  var visible=selected==='all'||($(this).attr('data-content-type')||'page')===selected;
+  $(this).toggle(visible);
+  if(!visible)$(this).find('input[type="checkbox"]').prop('checked',false);
+ });
+ var any=$('#uap50-results .uap50-item:visible input[type="checkbox"]:checked').length>0;
+ $('#uap50-publish,#uap50-export,#uap50-export-profile-btn').prop('disabled',!any);
+});
 function preview(){
  sourceUrl=$('#uap50-url').val().trim();if(!sourceUrl){log(tr('Спочатку введіть URL.','Enter a URL first.'));return;}
  $('#uap50-preview').prop('disabled',true).text(tr('Завантаження…','Loading…'));
