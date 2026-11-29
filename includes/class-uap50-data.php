@@ -433,12 +433,17 @@ final class UAP50_Data {
     public static function publish_woocommerce($item, $status) {
         if (!class_exists('WooCommerce')) return new WP_Error('uap_wc', 'WooCommerce не активований.');
         $source = esc_url_raw(isset($item['source_url']) ? $item['source_url'] : '');
-        $source_currency = !empty($item['price_currency']) ? strtoupper(sanitize_text_field($item['price_currency'])) : '';
-        $store_currency = function_exists('get_woocommerce_currency') ? strtoupper(get_woocommerce_currency()) : '';
-        if ($source_currency && $store_currency && $source_currency !== $store_currency) return new WP_Error('uap_currency_mismatch', 'Валюта джерела (' . $source_currency . ') не збігається з валютою магазину (' . $store_currency . '). Змініть ціну та валюту вручну перед публікацією.');
         $existing = get_posts(array('post_type'=>'product','post_status'=>'any','meta_key'=>'_uap50_source_url','meta_value'=>$source,'fields'=>'ids','numberposts'=>1));
         if ($existing) return array('duplicate'=>true,'id'=>(int)$existing[0]);
         $attributes = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
+        $source_sku = !empty($attributes['sku'][0]) ? sanitize_text_field($attributes['sku'][0]) : '';
+        if ($source_sku && function_exists('wc_get_product_id_by_sku')) {
+            $sku_match = wc_get_product_id_by_sku($source_sku);
+            if ($sku_match) return array('duplicate'=>true,'id'=>(int)$sku_match,'duplicate_reason'=>'sku');
+        }
+        $source_currency = !empty($item['price_currency']) ? strtoupper(sanitize_text_field($item['price_currency'])) : '';
+        $store_currency = function_exists('get_woocommerce_currency') ? strtoupper(get_woocommerce_currency()) : '';
+        if ($source_currency && $store_currency && $source_currency !== $store_currency) return new WP_Error('uap_currency_mismatch', 'Валюта джерела (' . $source_currency . ') не збігається з валютою магазину (' . $store_currency . '). Змініть ціну та валюту вручну перед публікацією.');
         $variations = isset($item['variations']) && is_array($item['variations']) ? $item['variations'] : array();
         $is_variable = count($variations) > 0;
         $product = $is_variable ? new WC_Product_Variable() : new WC_Product_Simple();
@@ -503,7 +508,11 @@ final class UAP50_Data {
                 $variation->set_attributes($vattrs);
                 $vp = self::price(isset($variant['price']) ? $variant['price'] : '');
                 if ($vp !== '') $variation->set_regular_price($vp);
-                if (!empty($variant['sku']) && !wc_get_product_id_by_sku($variant['sku'])) $variation->set_sku(sanitize_text_field($variant['sku']));
+                if (!empty($variant['sku'])) {
+                    $variation_sku = sanitize_text_field($variant['sku']);
+                    if (wc_get_product_id_by_sku($variation_sku)) { $variation_errors[] = 'Артикул варіації вже існує: ' . $variation_sku; continue; }
+                    $variation->set_sku($variation_sku);
+                }
                 if (!empty($variant['image'])) {
                     $vid = self::sideload(self::absolute($variant['image'], $source), $id);
                     if ($vid) $variation->set_image_id($vid);
