@@ -21,6 +21,7 @@ jQuery(function ($) {
     function esc(value) {
         return $('<div>').text(value == null ? '' : String(value)).html();
     }
+    function tr(uk, en) { return UAP50.language === 'uk' ? uk : en; }
     function render() {
         if (!collected.length) {
             $('#uap50-results').html('<p>Поки немає результатів.</p>');
@@ -37,12 +38,12 @@ jQuery(function ($) {
                 html += '</div><small>Фото в галереї: ' + item.images.length + '</small>';
             }
             html += '<details class="uap50-editor"><summary>Редагувати матеріал і галерею</summary>';
-            html += '<label>Назва<input class="uap50-edit-title" value="' + esc(item.title || '') + '"></label>';
-            html += '<label>Опис<textarea class="uap50-edit-description">' + esc(item.description || '') + '</textarea></label>';
-            html += '<label>Ціна<input class="uap50-edit-price" value="' + esc(item.price || '') + '"></label>';
-            html += '<label>Фото галереї — одне URL на рядок<textarea class="uap50-edit-images">' + esc((item.images || []).join('\n')) + '</textarea></label>';
-            html += '<label>Атрибути — JSON<textarea class="uap50-edit-attributes">' + esc(JSON.stringify(item.attributes || {}, null, 2)) + '</textarea></label>';
-            html += '<label>Варіації — JSON<textarea class="uap50-edit-variations">' + esc(JSON.stringify(item.variations || [], null, 2)) + '</textarea></label>';
+            html += '<label>' + tr('Назва','Title') + '<input class="uap50-edit-title" value="' + esc(item.title || '') + '"></label>';
+            html += '<label>' + tr('Опис','Description') + '<textarea class="uap50-edit-description">' + esc(item.description || '') + '</textarea></label>';
+            html += '<label>' + tr('Ціна','Price') + '<input class="uap50-edit-price" value="' + esc(item.price || '') + '"></label>';
+            html += '<label>' + tr('Фото галереї — одне URL на рядок','Gallery images — one URL per line') + '<textarea class="uap50-edit-images">' + esc((item.images || []).join('\n')) + '</textarea></label>';
+            html += '<label>' + tr('Атрибути — JSON','Attributes — JSON') + '<textarea class="uap50-edit-attributes">' + esc(JSON.stringify(item.attributes || {}, null, 2)) + '</textarea></label>';
+            html += '<label>' + tr('Варіації — JSON','Variations — JSON') + '<textarea class="uap50-edit-variations">' + esc(JSON.stringify(item.variations || [], null, 2)) + '</textarea></label>';
             html += '<button type="button" class="button uap50-save-item">Зберегти зміни</button></details>';
             if (item.attributes) {
                 html += '<dl class="uap50-attributes">';
@@ -64,37 +65,37 @@ jQuery(function ($) {
 
     $('#uap50-scan').on('click', function () {
         var url = $('#uap50-url').val().trim();
-        if (!url) return log('Вкажіть URL.');
-        progress(20, 'Аналізуємо сторінку…');
+        if (!url) return log(tr('Вкажіть URL.','Enter a URL.'));
+        progress(20, tr('Аналізуємо сторінку…','Analyzing page…'));
         call('uap50_scan', {url: url}).done(function (response) {
-            if (!response.success) return log(response.data && response.data.message ? response.data.message : 'Помилка аналізу.');
+            if (!response.success) return log(response.data && response.data.message ? response.data.message : tr('Помилка аналізу.','Analysis failed.'));
             var html = '<ul>';
             response.data.fields.forEach(function (field) {
                 html += '<li><b>' + esc(field.label) + ':</b> ' + esc(field.value || 'Не знайдено') + '</li>';
             });
             html += '</ul>';
             $('#uap50-fields').html(html);
-            progress(100, 'Аналіз завершено');
+            progress(100, tr('Аналіз завершено','Analysis completed'));
             log('Аналіз сторінки завершено.');
         }).fail(function (xhr) {
-            progress(0, 'Помилка');
+            progress(0, tr('Помилка','Error'));
             log(xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data.message : 'Не вдалося проаналізувати сторінку.');
         });
     });
 
     $('#uap50-collect').on('click', function () {
         var url = $('#uap50-url').val().trim();
-        if (!url) return log('Вкажіть URL.');
+        if (!url) return log(tr('Вкажіть URL.','Enter a URL.'));
         progress(25, 'Збираємо дані…');
         call('uap50_collect', {url: url}).done(function (response) {
             if (!response.success) return log(response.data && response.data.message ? response.data.message : 'Помилка збору.');
             collected = response.data.items || [];
             window.UAP50Collected = collected;
             render();
-            progress(100, 'Збір завершено');
+            progress(100, tr('Збір завершено','Collection completed'));
             log('Зібрано записів у тимчасовому наборі: ' + collected.length);
         }).fail(function (xhr) {
-            progress(0, 'Помилка');
+            progress(0, tr('Помилка','Error'));
             log(xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data.message : 'Не вдалося зібрати дані.');
         });
     });
@@ -109,7 +110,7 @@ jQuery(function ($) {
             if (!response.success) return log(response.data && response.data.message ? response.data.message : 'Помилка обходу.');
             collected = response.data.items || []; window.UAP50Collected = collected; render(); progress(100, 'Обхід завершено');
             log('Перевірено сторінок: ' + response.data.scanned + '; додано нових матеріалів: ' + response.data.added + '.');
-        }).fail(function(xhr) { progress(0, 'Помилка'); log(xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data.message : 'Не вдалося обійти сторінки.'); });
+        }).fail(function(xhr) { progress(0, tr('Помилка','Error')); log(xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data.message : 'Не вдалося обійти сторінки.'); });
     });
 
     $('#uap50-publish').on('click', function () {
@@ -128,7 +129,7 @@ jQuery(function ($) {
                 log('Створено #' + item.id + ': ' + item.title);
             });
         }).fail(function (xhr) {
-            progress(0, 'Помилка');
+            progress(0, tr('Помилка','Error'));
             log(xhr.responseJSON && xhr.responseJSON.data ? xhr.responseJSON.data.message : 'Не вдалося опублікувати.');
         });
     });
