@@ -139,6 +139,7 @@ jQuery(function ($) {
         form.append($('<input type="hidden" name="action">').val('uap50_export'));
         form.append($('<input type="hidden" name="_wpnonce">').val(UAP50.exportNonce));
         form.append($('<input type="hidden" name="delimiter">').val($('#uap50-delimiter').val() || ';'));
+        form.append($('<input type="hidden" name="selected_json">').val(JSON.stringify($('.uap50-select:checked').map(function(){ return this.value; }).get())));
         $('body').append(form);
         form.trigger('submit');
         form.remove();
