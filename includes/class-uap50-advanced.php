@@ -573,16 +573,16 @@ UAP50JS;
             header('Content-Type: text/csv; charset=utf-8');
             header('Content-Disposition: attachment; filename=ua-parser-woocommerce.csv');
             $out = fopen('php://output', 'w');
-            fwrite($out, "\\xEF\\xBB\\xBF");
+            fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, $header, $delimiter);
             foreach ($items as $item) {
                 $attrs = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
                 $sku_values = isset($attrs['sku']) ? (array) $attrs['sku'] : array();
                 $parent_sku = !empty($sku_values[0]) ? sanitize_text_field($sku_values[0]) : 'UAP-' . strtoupper(substr(hash('sha256', isset($item['source_url']) ? $item['source_url'] : wp_json_encode($item)), 0, 12));
                 $variations = isset($item['variations']) && is_array($item['variations']) ? $item['variations'] : array();
-                $image_list = implode('|', (array) (isset($item['images']) ? $item['images'] : array()));
-                $categories = implode('|', (array) (isset($item['categories']) ? $item['categories'] : array()));
-                $tags = implode('|', (array) (isset($item['tags']) ? $item['tags'] : array()));
+                $image_list = implode(', ', (array) (isset($item['images']) ? $item['images'] : array()));
+                $categories = implode(', ', (array) (isset($item['categories']) ? $item['categories'] : array()));
+                $tags = implode(', ', (array) (isset($item['tags']) ? $item['tags'] : array()));
                 $base = array(
                     count($variations) ? 'variable' : 'simple',
                     $parent_sku,
