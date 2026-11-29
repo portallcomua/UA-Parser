@@ -73,6 +73,7 @@ $html = <<<'HTML'
     <img data-src="/media/jacket-detail.jpg" width="800" height="800">
   </div>
   <select name="attribute_pa_size"><option value="M">M</option><option value="L">L</option></select>
+  <form class="variations_form" data-product_variations="[{&quot;attributes&quot;:{&quot;attribute_pa_color&quot;:&quot;Green&quot;,&quot;attribute_pa_size&quot;:&quot;S&quot;},&quot;sku&quot;:&quot;JKT-GREEN-S&quot;,&quot;display_price&quot;:1111,&quot;image&quot;:{&quot;src&quot;:&quot;/media/green.jpg&quot;}}]"></form>
   <div data-attribute="pa_color"><button data-value="Red">Red</button><button data-value="Blue">Blue</button></div>
   <a href="/category/jackets/">Jackets</a>
   <time datetime="2026-10-15T12:30:00+03:00">15 Oct 2026</time>
@@ -91,7 +92,8 @@ check(isset($item['attributes']['sku']) && in_array('JKT-001', $item['attributes
 check(isset($item['attributes']['brand']) && in_array('UA Demo', $item['attributes']['brand'], true), 'brand is extracted from JSON-LD');
 check(isset($item['attributes']['size']) && in_array('M', $item['attributes']['size'], true), 'WooCommerce size option values are normalized');
 check(isset($item['attributes']['color']) && in_array('Red', $item['attributes']['color'], true), 'swatch color values are extracted');
-check(count($item['variations']) === 2, 'ProductGroup variants are extracted');
+check(count($item['variations']) === 3, 'ProductGroup and embedded WooCommerce variants are extracted');
+check(isset($item['attributes']['color']) && in_array('Green', $item['attributes']['color'], true), 'embedded variation attributes are merged into product attributes');
 check(count($item['links']) === 1, 'internal source links are collected');
 check(UAP50_Data::is_safe_remote_url('http://127.0.0.1/private') === false, 'private IPv4 destinations are rejected');
 check(UAP50_Data::is_safe_remote_url('http://[::1]/private') === false, 'private IPv6 destinations are rejected');
