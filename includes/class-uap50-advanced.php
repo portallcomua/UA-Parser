@@ -579,175 +579,189 @@ UAP50JS;
 
     public function export_profile() {
         $this->auth();
-        $profile=isset($_POST['profile'])?sanitize_key($_POST['profile']):'csv';
-        $items=get_transient(self::ITEMS.get_current_user_id()); if (!is_array($items)) $items=array();
+        $profile = isset($_POST['profile']) ? sanitize_key($_POST['profile']) : 'csv';
+        $allowed = array('prom','rozetka','woocommerce','opencart','virtuemart','joomshopping','wordpress');
+        if (!in_array($profile, $allowed, true)) wp_send_json_error(array('message'=>'Невідомий профіль експорту.'),400);
+        $items = get_transient(self::ITEMS . get_current_user_id());
+        if (!is_array($items)) $items = array();
         if (isset($_POST['selected_json'])) {
             $selected = json_decode(wp_unslash($_POST['selected_json']), true);
             if (!is_array($selected) || !$selected) wp_send_json_error(array('message'=>'Оберіть хоча б один матеріал для експорту.'),400);
-            $items = array_values(array_filter($items, function($item) use ($selected) { return !empty($item['id']) && in_array($item['id'], $selected, true); }));
+            $items = array_values(array_filter($items, function($item) use ($selected) {
+                return !empty($item['id']) && in_array($item['id'], $selected, true);
+            }));
             if (!$items) wp_send_json_error(array('message'=>'Вибрані матеріали не знайдено.'),400);
         }
+        if (!$items) wp_send_json_error(array('message'=>'Немає матеріалів для експорту.'),400);
+        $delimiter = isset($_POST['delimiter']) ? substr(sanitize_text_field(wp_unslash($_POST['delimiter'])),0,1) : ';';
+        if ($delimiter === '') $delimiter = ';';
+
+        if ($profile === 'prom') {
+            $attribute_names = array();
+            foreach ($items as $item) foreach ((array)(isset($item['attributes'])?$item['attributes']:array()) as $name=>$values) {
+                if (in_array(strtolower((string)$name),array('sku','brand','gtin','gtin13','mpn'),true)) continue;
+                if (!in_array((string)$name,$attribute_names,true) && count($attribute_names)<20) $attribute_names[]=(string)$name;
+            }
+            $header = array('Код_товару','Назва_позиції','Назва_позиції_укр','Опис','Опис_укр','Тип_товару','Ціна','Валюта','Посилання_зображення','Кількість','Наявність','Виробник','Код_маркування_(GTIN)','Номер_пристрою_(MPN)','Ідентифікатор_товару','Унікальний_ідентифікатор','ID_групи_різновидів','Номер_групи','Назва_групи','Посилання_підрозділу');
+            foreach ($attribute_names as $unused) { $header[]='Назва_Характеристики'; $header[]='Одиниця_виміру_Характеристики'; $header[]='Значення_Характеристики'; }
+            nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-prom.csv');
+            $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,$header,$delimiter);
+            foreach ($items as $item) {
+                $attrs=isset($item['attributes'])&&is_array($item['attributes'])?$item['attributes']:array();
+                $variants=isset($item['variations'])&&is_array($item['variations'])&&$item['variations']?$item['variations']:array(null);
+                $source=isset($item['source_url'])?$item['source_url']:'';
+                $product_id='uap-'.substr(sha1($source),0,16);
+                $group_id=!empty($item['variations'])?(string)(hexdec(substr(sha1($source),0,7))%999999999+1):'';
+                $parent_skus=isset($attrs['sku'])?(array)$attrs['sku']:array();
+                foreach ($variants as $variant_index=>$variant) {
+                    $variant_attrs=is_array($variant)&&!empty($variant['attributes'])?(array)$variant['attributes']:array();
+                    $sku=is_array($variant)&&!empty($variant['sku'])?$variant['sku']:(!empty($parent_skus[0])?$parent_skus[0]:$product_id);
+                    if ($variant_index>0 && (!is_array($variant)||empty($variant['sku'])) && !empty($parent_skus[0])) $sku=$parent_skus[0].'-'.($variant_index+1);
+                    $sku=function_exists('mb_substr')?mb_substr(sanitize_text_field($sku),0,25):substr(sanitize_text_field($sku),0,25);
+                    $raw_price=is_array($variant)&&isset($variant['price'])&&$variant['price']!==''?$variant['price']:(isset($item['price'])?$item['price']:'');
+                    $price_text=html_entity_decode(wp_strip_all_tags((string)$raw_price),ENT_QUOTES,'UTF-8');
+                    $currency=!empty($item['price_currency'])?strtoupper($item['price_currency']):'';
+                    if (!$currency && preg_match('/\b(UAH|USD|EUR|GBP|PLN|CHF|JPY|KZT|MDL|BYN)\b/i',$price_text,$m)) $currency=strtoupper($m[1]);
+                    elseif (!$currency && (strpos($price_text,'грн')!==false || strpos($price_text,'₴')!==false)) $currency='UAH';
+                    elseif (!$currency && strpos($price_text,'$')!==false) $currency='USD';
+                    elseif (!$currency && strpos($price_text,'€')!==false) $currency='EUR';
+                    elseif (!$currency && strpos($price_text,'£')!==false) $currency='GBP';
+                    $numeric=preg_replace('/[^0-9,.\-]/u','',$price_text); $comma=strrpos($numeric,','); $dot=strrpos($numeric,'.');
+                    if ($comma!==false && $dot!==false) $numeric=$comma>$dot?str_replace(',','.',str_replace('.','',$numeric)):str_replace(',','',$numeric);
+                    elseif ($comma!==false) { $p=explode(',',$numeric); $numeric=count($p)===2&&strlen(end($p))<=2?str_replace(',','.',$numeric):str_replace(',','',$numeric); }
+                    elseif ($dot!==false && substr_count($numeric,'.')>1) { $p=explode('.',$numeric); $d=array_pop($p); $numeric=implode('',$p).(strlen($d)<=2?'.'.$d:$d); }
+                    $images=(array)(isset($item['images'])?$item['images']:array()); if (is_array($variant)&&!empty($variant['image'])) array_unshift($images,$variant['image']);
+                    $brand=isset($attrs['brand'])?implode('|',(array)$attrs['brand']):'';
+                    $gtin=isset($attrs['gtin13'])?implode('|',(array)$attrs['gtin13']):(isset($attrs['gtin'])?implode('|',(array)$attrs['gtin']):'');
+                    $mpn=isset($attrs['mpn'])?implode('|',(array)$attrs['mpn']):'';
+                    $row=array($sku,isset($item['title'])?$item['title']:'',isset($item['title'])?$item['title']:'',
+                        isset($item['description'])?wp_strip_all_tags($item['description']):'',isset($item['description'])?wp_strip_all_tags($item['description']):'',
+                        'r',is_numeric($numeric)?$numeric:'',$currency,implode(', ',array_values(array_unique($images))),
+                        isset($item['stock_quantity'])&&$item['stock_quantity']!==''?(int)$item['stock_quantity']:'',
+                        isset($item['availability'])&&$item['availability']==='instock'?'+':(isset($item['availability'])&&$item['availability']==='outofstock'?'-':''),
+                        $brand,$gtin,$mpn,$product_id.'-'.($variant_index+1),'',$group_id,'',
+                        !empty($item['categories'][0])?$item['categories'][0]:'','');
+                    foreach ($attribute_names as $name) {
+                        $values=isset($attrs[$name])?(array)$attrs[$name]:array();
+                        foreach ($variant_attrs as $variant_name=>$variant_value) if (sanitize_key($variant_name)===sanitize_key($name)) { $values=(array)$variant_value; break; }
+                        $row[]=$name; $row[]=''; $row[]=implode(' | ',$values);
+                    }
+                    fputcsv($out,$row,$delimiter);
+                }
+            }
+            fclose($out); exit;
+        }
+
+        if ($profile === 'rozetka') {
+            nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-rozetka-external-excel.csv');
+            $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF");
+            fputcsv($out,array('Категорія','Назва товару','Ціна','Валюта','Наявність','Кількість','Артикул','Бренд','Фото','Опис','Характеристики','Посилання_джерела'),$delimiter);
+            foreach ($items as $item) {
+                $attrs=isset($item['attributes'])&&is_array($item['attributes'])?$item['attributes']:array();
+                $variants=isset($item['variations'])&&is_array($item['variations'])&&$item['variations']?$item['variations']:array(null);
+                foreach ($variants as $variant) {
+                    $variant_attrs=is_array($variant)&&!empty($variant['attributes'])?(array)$variant['attributes']:array();
+                    $sku_values=isset($attrs['sku'])?(array)$attrs['sku']:array();
+                    $sku=is_array($variant)&&!empty($variant['sku'])?$variant['sku']:(!empty($sku_values[0])?$sku_values[0]:'');
+                    $raw_price=is_array($variant)&&isset($variant['price'])&&$variant['price']!==''?$variant['price']:(isset($item['price'])?$item['price']:'');
+                    $price_text=html_entity_decode(wp_strip_all_tags((string)$raw_price),ENT_QUOTES,'UTF-8');
+                    $currency=!empty($item['price_currency'])?$item['price_currency']:'';
+                    if (!$currency && preg_match('/\b(UAH|USD|EUR|GBP|PLN|CHF)\b/i',$price_text,$m)) $currency=strtoupper($m[1]);
+                    elseif (!$currency && (strpos($price_text,'грн')!==false || strpos($price_text,'₴')!==false)) $currency='UAH';
+                    elseif (!$currency && strpos($price_text,'$')!==false) $currency='USD';
+                    elseif (!$currency && strpos($price_text,'€')!==false) $currency='EUR';
+                    $numeric=preg_replace('/[^0-9,.\-]/u','',$price_text); $comma=strrpos($numeric,','); $dot=strrpos($numeric,'.');
+                    if ($comma!==false && $dot!==false) $numeric=$comma>$dot?str_replace(',','.',str_replace('.','',$numeric)):str_replace(',','',$numeric);
+                    elseif ($comma!==false) { $p=explode(',',$numeric); $numeric=count($p)===2&&strlen(end($p))<=2?str_replace(',','.',$numeric):str_replace(',','',$numeric); }
+                    $images=(array)(isset($item['images'])?$item['images']:array()); if (is_array($variant)&&!empty($variant['image'])) array_unshift($images,$variant['image']);
+                    $characteristics=array();
+                    foreach ($attrs as $name=>$values) {
+                        if (in_array(strtolower((string)$name),array('sku','brand'),true)) continue;
+                        $value=(array)$values;
+                        foreach ($variant_attrs as $variant_name=>$variant_value) if (sanitize_key($variant_name)===sanitize_key($name)) { $value=(array)$variant_value; break; }
+                        if ($value) $characteristics[]=$name.': '.implode(' / ',$value);
+                    }
+                    $row=array(!empty($item['categories'][0])?$item['categories'][0]:'',isset($item['title'])?$item['title']:'',
+                        is_numeric($numeric)?$numeric:'',$currency,
+                        isset($item['availability'])&&$item['availability']==='instock'?'В наявності':(isset($item['availability'])&&$item['availability']==='outofstock'?'Немає в наявності':''),
+                        isset($item['stock_quantity'])&&$item['stock_quantity']!==''?(int)$item['stock_quantity']:'',
+                        $sku,isset($attrs['brand'])?implode('|',(array)$attrs['brand']):'',implode(';',array_values(array_unique($images)),
+                        isset($item['description'])?wp_strip_all_tags($item['description']):'',implode('; ',$characteristics),isset($item['source_url'])?$item['source_url']:'');
+                    fputcsv($out,$row,$delimiter);
+                }
+            }
+            fclose($out); exit;
+        }
+
+        if ($profile === 'woocommerce') {
+            $attribute_names=array();
+            foreach ($items as $item) foreach ((array)(isset($item['attributes'])?$item['attributes']:array()) as $name=>$values) {
+                if (strtolower((string)$name)==='sku') continue;
+                if (!in_array((string)$name,$attribute_names,true)&&count($attribute_names)<10) $attribute_names[]=(string)$name;
+            }
+            $header=array('Type','SKU','Name','Published','Short description','Description','Regular price','Categories','Tags','Images','Parent');
+            foreach ($attribute_names as $i=>$name) { $n=$i+1; $header[]='Attribute '.$n.' name'; $header[]='Attribute '.$n.' value(s)'; $header[]='Attribute '.$n.' visible'; $header[]='Attribute '.$n.' global'; $header[]='Attribute '.$n.' default'; }
+            nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-woocommerce.csv');
+            $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,$header,$delimiter);
+            foreach ($items as $item) {
+                $attrs=isset($item['attributes'])&&is_array($item['attributes'])?$item['attributes']:array();
+                $sku_values=isset($attrs['sku'])?(array)$attrs['sku']:array();
+                $parent_sku=!empty($sku_values[0])?sanitize_text_field($sku_values[0]):'UAP-'.strtoupper(substr(hash('sha256',isset($item['source_url'])?$item['source_url']:wp_json_encode($item)),0,12));
+                $variations=isset($item['variations'])&&is_array($item['variations'])?$item['variations']:array();
+                $images=implode(', ',(array)(isset($item['images'])?$item['images']:array()));
+                $categories=implode(', ',(array)(isset($item['categories'])?$item['categories']:array()));
+                $tags=implode(', ',(array)(isset($item['tags'])?$item['tags']:array()));
+                $base=array(count($variations)?'variable':'simple',$parent_sku,isset($item['title'])?$item['title']:'',0,
+                    isset($item['short_description'])?wp_strip_all_tags($item['short_description']):'',
+                    isset($item['description'])?wp_strip_all_tags($item['description']):'',
+                    count($variations)?'':(isset($item['price'])?$item['price']:''),
+                    $categories,$tags,$images,'');
+                foreach ($attribute_names as $name) { $values=isset($attrs[$name])?(array)$attrs[$name]:array(); $base[]=$name; $base[]=implode(', ',$values); $base[]=1; $base[]=0; $base[]=isset($values[0])?$values[0]:''; }
+                fputcsv($out,$base,$delimiter);
+                foreach ($variations as $index=>$variant) {
+                    if (!is_array($variant)) continue;
+                    $variant_attrs=isset($variant['attributes'])&&is_array($variant['attributes'])?$variant['attributes']:array();
+                    $variant_sku=!empty($variant['sku'])?sanitize_text_field($variant['sku']):$parent_sku.'-'.($index+1);
+                    $row=array('variation',$variant_sku,'',0,'','',isset($variant['price'])?$variant['price']:'','','',!empty($variant['image'])?$variant['image']:'',$parent_sku);
+                    foreach ($attribute_names as $name) {
+                        $value='';
+                        foreach ($variant_attrs as $key=>$candidate) if (sanitize_title($key)===sanitize_title($name)) { $value=$candidate; break; }
+                        $row[]=$name; $row[]=is_array($value)?implode(', ',$value):(string)$value; $row[]=1; $row[]=0; $row[]='';
+                    }
+                    fputcsv($out,$row,$delimiter);
+                }
+            }
+            fclose($out); exit;
+        }
+
         $maps=array(
-            'prom'=>array('Назва_позиції'=>'title','Опис'=>'description','Ціна'=>'price','Посилання_зображення'=>'images','Код_товару'=>'sku','Характеристики'=>'attributes','Варіанти'=>'variations','Посилання_джерела'=>'source_url'),
-            'rozetka'=>array('title_ua'=>'title','description_ua'=>'description','price'=>'price','images'=>'images','article'=>'sku','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
             'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','image'=>'images','sku'=>'sku','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
             'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','file_url'=>'images','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
             'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','image'=>'images','product_ean'=>'sku','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
-            'woocommerce'=>array('Type'=>'type','Name'=>'title','Published'=>'published','Description'=>'description','Regular price'=>'price','Images'=>'images','SKU'=>'sku','Categories'=>'categories','Attributes'=>'attributes','Variations'=>'variations'),
             'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_status'=>'status','post_type'=>'type','featured_image'=>'images','categories'=>'categories','attributes'=>'attributes','source_url'=>'source_url')
         );
-        if (!isset($maps[$profile])) wp_send_json_error(array('message'=>'Невідомий профіль експорту.'),400);
-        $delimiter = isset($_POST['delimiter']) ? substr(sanitize_text_field(wp_unslash($_POST['delimiter'])), 0, 1) : ';'; if ($delimiter === '') $delimiter = ';';
-        if ($profile === 'rozetka') {
-            nocache_headers();
-            header('Content-Type: text/csv; charset=utf-8');
-            header('Content-Disposition: attachment; filename=ua-parser-rozetka-external-excel.csv');
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, array('Категорія','Назва товару','Ціна','Валюта','Наявність','Кількість','Артикул','Бренд','Фото','Опис','Характеристики','Посилання_джерела'), $delimiter);
-            foreach ($items as $item) {
-                $attrs = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
-                $variants = isset($item['variations']) && is_array($item['variations']) && $item['variations'] ? $item['variations'] : array(null);
-                foreach ($variants as $variant) {
-                    $variant_attrs = is_array($variant) && !empty($variant['attributes']) ? (array) $variant['attributes'] : array();
-                    $sku_values = isset($attrs['sku']) ? (array) $attrs['sku'] : array();
-                    $sku = is_array($variant) && !empty($variant['sku']) ? $variant['sku'] : (!empty($sku_values[0]) ? $sku_values[0] : '');
-                    $price_raw = is_array($variant) && isset($variant['price']) && $variant['price'] !== '' ? $variant['price'] : (isset($item['price']) ? $item['price'] : '');
-                    $price_text = html_entity_decode(wp_strip_all_tags((string) $price_raw), ENT_QUOTES, 'UTF-8');
-                    $currency = !empty($item['price_currency']) ? $item['price_currency'] : '';
-                    if (!$currency && preg_match('/\b(UAH|USD|EUR|GBP|PLN|CHF)\b/i', $price_text, $m)) $currency = strtoupper($m[1]);
-                    elseif (!$currency && (strpos($price_text, 'грн') !== false || strpos($price_text, '₴') !== false)) $currency = 'UAH';
-                    elseif (!$currency && strpos($price_text, '
-            $attribute_names = array();
-            foreach ($items as $item) foreach ((array) (isset($item['attributes']) ? $item['attributes'] : array()) as $name => $values) {
-                if (in_array(strtolower((string) $name), array('sku','brand','gtin','gtin13','mpn'), true)) continue;
-                if (!in_array((string) $name, $attribute_names, true) && count($attribute_names) < 20) $attribute_names[] = (string) $name;
-            }
-            $header = array('Код_товару','Назва_позиції','Назва_позиції_укр','Опис','Опис_укр','Тип_товару','Ціна','Валюта','Посилання_зображення','Кількість','Наявність','Виробник','Код_маркування_(GTIN)','Номер_пристрою_(MPN)','Ідентифікатор_товару','Унікальний_ідентифікатор','ID_групи_різновидів','Номер_групи','Назва_групи','Посилання_підрозділу');
-            foreach ($attribute_names as $unused_name) {
-                $header[] = 'Назва_Характеристики';
-                $header[] = 'Одиниця_виміру_Характеристики';
-                $header[] = 'Значення_Характеристики';
-            }
-            nocache_headers();
-            header('Content-Type: text/csv; charset=utf-8');
-            header('Content-Disposition: attachment; filename=ua-parser-prom.csv');
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, $header, $delimiter);
-            foreach ($items as $item) {
-                $attrs = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
-                $variants = isset($item['variations']) && is_array($item['variations']) && $item['variations'] ? $item['variations'] : array(null);
-                $source = isset($item['source_url']) ? $item['source_url'] : '';
-                $product_id = 'uap-' . substr(sha1($source), 0, 16);
-                $group_id = !empty($item['variations']) ? (string) (hexdec(substr(sha1($source), 0, 7)) % 999999999 + 1) : '';
-                $parent_sku_values = isset($attrs['sku']) ? (array) $attrs['sku'] : array();
-                foreach ($variants as $variant_index => $variant) {
-                    $variant_attrs = is_array($variant) && !empty($variant['attributes']) ? (array) $variant['attributes'] : array();
-                    $sku = is_array($variant) && !empty($variant['sku']) ? $variant['sku'] : (!empty($parent_sku_values[0]) ? $parent_sku_values[0] : $product_id);
-                    if ($variant_index > 0 && (!is_array($variant) || empty($variant['sku'])) && !empty($parent_sku_values[0])) $sku = $parent_sku_values[0] . '-' . ($variant_index + 1);
-                    $sku = function_exists('mb_substr') ? mb_substr(sanitize_text_field($sku), 0, 25) : substr(sanitize_text_field($sku), 0, 25);
-                    $raw_price = is_array($variant) && isset($variant['price']) && $variant['price'] !== '' ? $variant['price'] : (isset($item['price']) ? $item['price'] : '');
-                    $price_text = html_entity_decode(wp_strip_all_tags((string) $raw_price), ENT_QUOTES, 'UTF-8');
-                    $currency = '';
-                    if (preg_match('/\b(UAH|USD|EUR|GBP|PLN|CHF|JPY|KZT|MDL|BYN)\b/i', $price_text, $currency_match)) $currency = strtoupper($currency_match[1]);
-                    elseif (strpos($price_text, 'грн') !== false || strpos($price_text, '₴') !== false) $currency = 'UAH';
-                    elseif (strpos($price_text, '
-            $attribute_names = array();
-            foreach ($items as $item) {
-                foreach ((array) (isset($item['attributes']) ? $item['attributes'] : array()) as $name => $values) {
-                    if (strtolower((string) $name) === 'sku') continue;
-                    if (!in_array((string) $name, $attribute_names, true) && count($attribute_names) < 10) $attribute_names[] = (string) $name;
-                }
-            }
-            $header = array('Type','SKU','Name','Published','Short description','Description','Regular price','Categories','Tags','Images','Parent');
-            foreach ($attribute_names as $index => $name) {
-                $n = $index + 1;
-                $header[] = 'Attribute ' . $n . ' name';
-                $header[] = 'Attribute ' . $n . ' value(s)';
-                $header[] = 'Attribute ' . $n . ' visible';
-                $header[] = 'Attribute ' . $n . ' global';
-                $header[] = 'Attribute ' . $n . ' default';
-            }
-            nocache_headers();
-            header('Content-Type: text/csv; charset=utf-8');
-            header('Content-Disposition: attachment; filename=ua-parser-woocommerce.csv');
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, $header, $delimiter);
-            foreach ($items as $item) {
-                $attrs = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
-                $sku_values = isset($attrs['sku']) ? (array) $attrs['sku'] : array();
-                $parent_sku = !empty($sku_values[0]) ? sanitize_text_field($sku_values[0]) : 'UAP-' . strtoupper(substr(hash('sha256', isset($item['source_url']) ? $item['source_url'] : wp_json_encode($item)), 0, 12));
-                $variations = isset($item['variations']) && is_array($item['variations']) ? $item['variations'] : array();
-                $image_list = implode(', ', (array) (isset($item['images']) ? $item['images'] : array()));
-                $categories = implode(', ', (array) (isset($item['categories']) ? $item['categories'] : array()));
-                $tags = implode(', ', (array) (isset($item['tags']) ? $item['tags'] : array()));
-                $base = array(
-                    count($variations) ? 'variable' : 'simple',
-                    $parent_sku,
-                    isset($item['title']) ? $item['title'] : '',
-                    0,
-                    isset($item['short_description']) ? wp_strip_all_tags($item['short_description']) : '',
-                    isset($item['description']) ? wp_strip_all_tags($item['description']) : '',
-                    count($variations) ? '' : (isset($item['price']) ? $item['price'] : ''),
-                    $categories,
-                    $tags,
-                    $image_list,
-                    ''
-                );
-                foreach ($attribute_names as $name) {
-                    $values = isset($attrs[$name]) ? (array) $attrs[$name] : array();
-                    $base[] = $name;
-                    $base[] = implode(', ', $values);
-                    $base[] = 1;
-                    $base[] = 0;
-                    $base[] = isset($values[0]) ? $values[0] : '';
-                }
-                fputcsv($out, $base, $delimiter);
-                foreach ($variations as $vindex => $variant) {
-                    if (!is_array($variant)) continue;
-                    $variant_attrs = isset($variant['attributes']) && is_array($variant['attributes']) ? $variant['attributes'] : array();
-                    $variant_sku = !empty($variant['sku']) ? sanitize_text_field($variant['sku']) : $parent_sku . '-' . ($vindex + 1);
-                    $row = array('variation', $variant_sku, '', 0, '', '', isset($variant['price']) ? $variant['price'] : '', '', '', !empty($variant['image']) ? $variant['image'] : '', $parent_sku);
-                    foreach ($attribute_names as $name) {
-                        $value = '';
-                        foreach ($variant_attrs as $key => $candidate) if (sanitize_title($key) === sanitize_title($name)) { $value = $candidate; break; }
-                        $row[] = $name;
-                        $row[] = is_array($value) ? implode('|', $value) : (string) $value;
-                        $row[] = 1;
-                        $row[] = 0;
-                        $row[] = '';
-                    }
-                    fputcsv($out, $row, $delimiter);
-                }
-            }
-            fclose($out);
-            exit;
-        }
         nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-'.$profile.'.csv');
         $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,array_keys($maps[$profile]),$delimiter);
         foreach ($items as $item) {
             $row=array();
             foreach ($maps[$profile] as $field) {
-                $v='';
-                if ($field==='sku') { $sku=isset($item['attributes']['sku'])?$item['attributes']['sku']:''; $v=is_array($sku)?implode('|',$sku):$sku; }
-                elseif ($field==='attributes' || $field==='variations') $v=wp_json_encode(isset($item[$field])?$item[$field]:array(), JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
-                elseif ($field==='categories') $v=implode('|',(array)(isset($item['categories'])?$item['categories']:array()));
-                elseif ($field==='images') $v=implode('|',(array)(isset($item['images'])?$item['images']:array()));
-                elseif ($field==='description') $v=wp_strip_all_tags(isset($item['description'])?$item['description']:'');
-                elseif ($field==='type') $v=!empty($item['variations'])?'variable':'simple';
-                elseif ($field==='published') $v=0;
-                elseif ($field==='status') $v='draft';
-                elseif ($field==='source_url') $v=isset($item['source_url'])?$item['source_url']:'';
-                elseif (isset($item[$field])) $v=$item[$field];
-                $row[]=$v;
+                $value='';
+                if ($field==='sku') { $sku=isset($item['attributes']['sku'])?$item['attributes']['sku']:''; $value=is_array($sku)?implode('|',$sku):$sku; }
+                elseif ($field==='attributes'||$field==='variations') $value=wp_json_encode(isset($item[$field])?$item[$field]:array(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+                elseif ($field==='categories') $value=implode('|',(array)(isset($item['categories'])?$item['categories']:array()));
+                elseif ($field==='images') $value=implode('|',(array)(isset($item['images'])?$item['images']:array()));
+                elseif ($field==='description') $value=wp_strip_all_tags(isset($item['description'])?$item['description']:'');
+                elseif ($field==='type') $value=!empty($item['variations'])?'variable':'simple';
+                elseif ($field==='published') $value=0;
+                elseif ($field==='status') $value='draft';
+                elseif ($field==='source_url') $value=isset($item['source_url'])?$item['source_url']:'';
+                elseif (isset($item[$field])) $value=$item[$field];
+                $row[]=$value;
             }
             fputcsv($out,$row,$delimiter);
         }
         fclose($out); exit;
     }
-
     /**
      * Start a resumable publisher. Only the selected IDs are stored; source records
      * remain in the per-user collection transient to keep job state small.
