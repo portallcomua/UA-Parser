@@ -884,7 +884,7 @@ UAP50JS;
                 elseif ($field==='attributes'||$field==='variations') $value=wp_json_encode(isset($item[$field])?$item[$field]:array(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
                 elseif ($field==='categories') $value=implode('|',(array)(isset($item['categories'])?$item['categories']:array()));
                 elseif ($field==='tags') $value=implode('|',(array)(isset($item['tags'])?$item['tags']:array()));
-                elseif ($field==='images') $value=implode('|',(array)(isset($item['images'])?$item['images']:array()));
+                elseif ($field==='images') { $image_values=(array)(isset($item['images'])?$item['images']:array()); $value=$profile==='wordpress' ? (isset($image_values[0])?$image_values[0]:'') : implode('|',$image_values); }
                 elseif ($field==='description') $value=wp_strip_all_tags(isset($item['description'])?$item['description']:'');
                 elseif ($field==='short_description') $value=wp_strip_all_tags(isset($item['short_description'])?$item['short_description']:'');
                 elseif ($field==='price') $value=$this->csv_price(isset($item['price'])?$item['price']:'');
