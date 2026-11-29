@@ -488,6 +488,44 @@ UAP50JS;
             }
             $page_url = $this->last_fetched_url ? $this->last_fetched_url : $url;
             $page_host = strtolower((string) wp_parse_url($page_url, PHP_URL_HOST));
+            $path = strtolower((string) wp_parse_url($page_url, PHP_URL_PATH));
+            $enqueue_url = function($candidate, $sitemap_depth = null) use (&$q, $page_host) {
+                $candidate = $this->valid_url($candidate);
+                if (is_wp_error($candidate)) return;
+                $candidate_host = strtolower((string) wp_parse_url($candidate, PHP_URL_HOST));
+                $candidate_key = untrailingslashit($candidate);
+                if (!$candidate_host || $candidate_host !== $page_host || isset($q['seen'][$candidate_key])) return;
+                foreach ($q['queue'] as $queued) if (untrailingslashit($queued) === $candidate_key) return;
+                if (count($q['seen']) + count($q['queue']) >= 500) return;
+                $q['queue'][] = $candidate;
+                if ($sitemap_depth !== null) {
+                    if (!isset($q['sitemap_depth']) || !is_array($q['sitemap_depth'])) $q['sitemap_depth'] = array();
+                    $q['sitemap_depth'][$candidate_key] = (int) $sitemap_depth;
+                }
+            };
+            if (basename($path) === 'robots.txt') {
+                foreach (preg_split('/\r?\n/', (string) $html) as $line) {
+                    if (preg_match('/^\s*Sitemap\s*:\s*(\S+)/i', $line, $match)) $enqueue_url(trim($match[1]), 0);
+                }
+                continue;
+            }
+            $xml_start = ltrim((string) $html);
+            if (preg_match('/\.xml(?:\.gz)?$/i', $path) || preg_match('/^(?:<\?xml|<sitemapindex|<urlset)/i', $xml_start)) {
+                $sitemap_dom = new DOMDocument();
+                $loaded_xml = $sitemap_dom->loadXML((string) $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+                if ($loaded_xml) {
+                    $root_name = strtolower($sitemap_dom->documentElement ? $sitemap_dom->documentElement->localName : '');
+                    $sitemap_depth = isset($q['sitemap_depth'][$url_key]) ? (int) $q['sitemap_depth'][$url_key] : 0;
+                    if ($root_name === 'sitemapindex' && $sitemap_depth < 2) {
+                        foreach ($sitemap_dom->getElementsByTagName('loc') as $loc) $enqueue_url(trim($loc->textContent), $sitemap_depth + 1);
+                    } elseif ($root_name === 'urlset') {
+                        foreach ($sitemap_dom->getElementsByTagName('loc') as $loc) $enqueue_url(trim($loc->textContent));
+                    }
+                } else {
+                    $q['errors'][] = $url . ' — ' . 'Некоректний XML sitemap.';
+                }
+                continue;
+            }
             $page_selectors = isset($q['selectors']) ? $q['selectors'] : array();
             $listing_items = $this->extract_listing_items($html, $page_url, $page_selectors);
             $has_current_detail = false;
