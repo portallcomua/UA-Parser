@@ -691,8 +691,9 @@ UAP50JS;
             $attachment = media_sideload_image(esc_url_raw($image_url), $post_id, null, 'id');
             if (!is_wp_error($attachment) && $attachment) $image_ids[] = (int) $attachment;
         }
+        $image_count = count($image_ids);
         if ($image_ids) set_post_thumbnail($post_id, array_shift($image_ids));
-        return array('id' => (int) $post_id, 'title' => $title, 'images' => count($image_ids) + (empty($item['images']) ? 0 : 1), 'variations' => 0);
+        return array('id' => (int) $post_id, 'title' => $title, 'images' => $image_count, 'variations' => 0);
     }
 
     public function publish_advanced() {
