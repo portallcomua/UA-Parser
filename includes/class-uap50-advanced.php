@@ -85,14 +85,19 @@ final class UAP50_Advanced {
     }
 
     private function absolute($value, $base) {
-        $value = trim((string)$value);
-        if (!$value || strpos($value,'data:')===0 || strpos($value,'javascript:')===0) return '';
-        if (strpos($value,'//')===0) return (wp_parse_url($base,PHP_URL_SCHEME) ?: 'https').':'.$value;
-        if (preg_match('#^https?://#i',$value)) return $value;
-        $p = wp_parse_url($base); if (!$p || empty($p['host'])) return '';
-        $origin = (isset($p['scheme'])?$p['scheme']:'https').'://'.$p['host'].(isset($p['port'])?':'.(int)$p['port']:'');
-        if (strpos($value,'/')===0) return $origin.$value;
-        return $origin.trailingslashit(dirname(isset($p['path'])?$p['path']:'/')).$value;
+        $value = trim((string) $value);
+        if ($value === '' || preg_match('#^(data|javascript|mailto|tel):#i', $value)) return '';
+        if (class_exists('WP_Http') && method_exists('WP_Http', 'make_absolute_url')) {
+            $absolute = WP_Http::make_absolute_url($value, $base);
+            return $absolute ? esc_url_raw($absolute, array('http', 'https')) : '';
+        }
+        if (strpos($value, '//') === 0) return (wp_parse_url($base, PHP_URL_SCHEME) ?: 'https') . ':' . $value;
+        if (preg_match('#^https?://#i', $value)) return esc_url_raw($value, array('http', 'https'));
+        $parts = wp_parse_url($base);
+        if (!$parts || empty($parts['host'])) return '';
+        $origin = (isset($parts['scheme']) ? $parts['scheme'] : 'https') . '://' . $parts['host'] . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
+        if (strpos($value, '/') === 0) return $origin . $value;
+        return $origin . trailingslashit(dirname(isset($parts['path']) ? $parts['path'] : '/')) . $value;
     }
 
     private function extract_item($html, $url, $selectors = array()) {
