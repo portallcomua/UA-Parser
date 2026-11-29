@@ -33,6 +33,8 @@ jobs:
           find . -path './.git' -prune -o -name '*.php' -type f -print0 | xargs -0 -n1 php -l
           node --check assets/admin.js
           node --check assets/advanced.js
+          php tests/run-extraction-tests.php
+          test -f ua-parser.php
       - name: Prepare canonical plugin folder
         run: |
           mkdir -p dist/ua-parser
