@@ -657,7 +657,7 @@ UAP50JS;
                 foreach ($attribute_names as $name) {
                     $values = isset($attrs[$name]) ? (array) $attrs[$name] : array();
                     $base[] = $name;
-                    $base[] = implode('|', $values);
+                    $base[] = implode(', ', $values);
                     $base[] = 1;
                     $base[] = 0;
                     $base[] = isset($values[0]) ? $values[0] : '';
