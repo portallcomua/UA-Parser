@@ -71,8 +71,32 @@ $('#uap50-crawl').off('click').on('click',function(){runQueue(false);});
 $('#uap50-resume-queue').on('click',function(){runQueue(true);});
 req('uap50_queue_status').done(function(r){if(r.success&&r.data.active){$('#uap50-resume-queue').show();if(r.data.url)$('#uap50-url').val(r.data.url);$('#uap50-status').text('Збережена черга: сторінок оброблено '+r.data.scanned+', залишилось '+r.data.remaining);}});
 var oldPublish=$('#uap50-publish').clone();$('#uap50-publish').off('click').on('click',function(){
- if(!window.confirm('Опублікувати зібрані матеріали?'))return;
- req('uap50_publish_advanced',{post_type:$('#uap50-type').val(),post_status:$('#uap50-post-status').val(),selected_json:JSON.stringify($('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get()),selected_present:1}).done(function(r){if(!r.success){log(r.data.message||'Помилка публікації.');return;}log('Публікація: створено '+r.data.count+', дублікатів пропущено '+r.data.duplicates+'.');(r.data.created||[]).forEach(function(x){log('Створено #'+x.id+' '+x.title+'; зображень: '+x.images);});}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Помилка публікації.');});
+ var selectedIds=$('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get();
+ if(!selectedIds.length){log('Оберіть хоча б один матеріал.');return;}
+ if(!window.confirm('Опублікувати '+selectedIds.length+' вибраних матеріалів?'))return;
+ var button=$(this);button.prop('disabled',true);progress(0,'Підготовка публікації…');
+ req('uap50_publish_start',{post_type:$('#uap50-type').val(),post_status:$('#uap50-post-status').val(),selected_json:JSON.stringify(selectedIds)}).done(function(startResponse){
+  if(!startResponse.success){log(startResponse.data.message||'Не вдалося запустити публікацію.');button.prop('disabled',false);return;}
+  log('Публікацію запущено: '+startResponse.data.total+' матеріалів.');
+  function step(){
+   req('uap50_publish_step').done(function(response){
+    if(!response.success){log(response.data.message||'Помилка кроку публікації.');button.prop('disabled',false);progress(0,'Публікацію перервано');return;}
+    var d=response.data;progress(d.percent,'Опубліковано '+d.processed+' із '+d.total);
+    if(d.last){
+     if(d.last.status==='created')log('Створено #'+d.last.id+': '+d.last.title+'; зображень: '+(d.last.images||0)+'; варіацій: '+(d.last.variations||0));
+     else if(d.last.status==='duplicate')log('Дублікат пропущено: '+d.last.title);
+     else log('Помилка «'+(d.last.title||'матеріал')+'»: '+d.last.message);
+    }
+    if(d.done){
+     log('Публікацію завершено. Створено: '+d.created.length+'; дублікатів: '+d.duplicates+'; помилок: '+d.errors.length+'.');
+     (d.errors||[]).forEach(function(e){log('Не вдалося опублікувати «'+e.title+'»: '+e.message);});
+     button.prop('disabled',$('.uap50-advanced-select:checked, .uap50-select:checked').length===0);
+     progress(100,'Публікацію завершено');
+    }else window.setTimeout(step,120);
+   }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Помилка зв’язку під час публікації.');button.prop('disabled',false);progress(0,'Публікацію перервано');});
+  }
+  step();
+ }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Не вдалося запустити публікацію.');button.prop('disabled',false);progress(0,'Помилка запуску');});
 });
 $('#uap50-export-profile-btn').on('click',function(){
  var form=$('<form method="post"></form>').attr('action',UAP50.ajax);
