@@ -741,7 +741,7 @@ UAP50JS;
                     if (!is_array($variant)) continue;
                     $variant_attrs=isset($variant['attributes'])&&is_array($variant['attributes'])?$variant['attributes']:array();
                     $variant_sku=!empty($variant['sku'])?sanitize_text_field($variant['sku']):$parent_sku.'-'.($index+1);
-                    $row=array('variation',$variant_sku,'',0,'','',$this->csv_price(isset($variant['price'])?$variant['price']:''),'','','',!empty($variant['image'])?$variant['image']:'',$parent_sku);
+                    $row=array('variation',$variant_sku,'',0,'','',$this->csv_price(isset($variant['price'])?$variant['price']:''),'','',!empty($variant['image'])?$variant['image']:'',$parent_sku);
                     foreach ($attribute_names as $name) {
                         $value='';
                         foreach ($variant_attrs as $key=>$candidate) if (sanitize_title($key)===sanitize_title($name)) { $value=$candidate; break; }
