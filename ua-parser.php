@@ -398,6 +398,11 @@ final class UA_Parser_50 {
         if (!current_user_can('manage_options')) wp_die('Недостатньо прав.');
         check_admin_referer('uap50_export');
         $items = $this->results();
+        if (isset($_POST['selected_json'])) {
+            $selected = json_decode(wp_unslash($_POST['selected_json']), true);
+            if (!is_array($selected) || !$selected) wp_die('Оберіть хоча б один матеріал для експорту.');
+            $items = array_values(array_filter($items, function($item) use ($selected) { return !empty($item['id']) && in_array($item['id'], $selected, true); }));
+        }
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename=ua-parser-export.csv');
