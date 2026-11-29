@@ -24,6 +24,9 @@ final class UAP50_Data {
 
     private static function add_value(&$attrs, $name, $value) {
         $name = sanitize_text_field((string) $name);
+        $name_key = strtolower(preg_replace('/[^a-z0-9]+/i', '', $name));
+        $standard_names = array('color'=>'color','colour'=>'color','size'=>'size','material'=>'material','brand'=>'brand','sku'=>'sku','gtin'=>'gtin','gtin13'=>'gtin13','mpn'=>'mpn','model'=>'model');
+        if (isset($standard_names[$name_key])) $name = $standard_names[$name_key];
         $value = self::text($value);
         if ($name === '' || $value === '') return;
         if (!isset($attrs[$name])) $attrs[$name] = array();
