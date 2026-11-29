@@ -483,6 +483,11 @@ UAP50JS;
             $html = $this->fetch($url);
             $q['scanned']++;
             if (is_wp_error($html)) {
+                $requested_path = strtolower((string) wp_parse_url($url, PHP_URL_PATH));
+                if (basename($requested_path) === 'robots.txt' || preg_match('/\.xml(?:\.gz)?$/i', $requested_path)) {
+                    $q['scanned'] = max(0, $q['scanned'] - 1);
+                    continue;
+                }
                 $q['errors'][] = $url . ' — ' . $html->get_error_message();
                 continue;
             }
