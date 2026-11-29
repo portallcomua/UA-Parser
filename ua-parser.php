@@ -253,11 +253,16 @@ final class UA_Parser_50 {
         if (is_wp_error($html)) wp_send_json_error(array('message' => $html->get_error_message()), 400);
         $item = UAP50_Data::extract($html, $url);
         if (is_wp_error($item)) wp_send_json_error(array('message' => $item->get_error_message()), 400);
+        $is_english = strpos(get_locale(), 'uk') !== 0;
         wp_send_json_success(array('fields' => array(
-            array('label' => 'Заголовок', 'value' => $item['title']),
-            array('label' => 'Опис', 'value' => wp_strip_all_tags($item['description'])),
-            array('label' => 'Ціна', 'value' => $item['price']),
-            array('label' => 'Зображень знайдено', 'value' => count($item['images']))
+            array('label' => $is_english ? 'Detected content type' : 'Визначений тип контенту', 'value' => isset($item['content_type']) ? $item['content_type'] : 'page'),
+            array('label' => $is_english ? 'Title' : 'Заголовок', 'value' => $item['title']),
+            array('label' => $is_english ? 'Description' : 'Опис', 'value' => wp_strip_all_tags($item['description'])),
+            array('label' => $is_english ? 'Price' : 'Ціна', 'value' => $item['price']),
+            array('label' => $is_english ? 'Images found' : 'Зображень знайдено', 'value' => count($item['images'])),
+            array('label' => $is_english ? 'Attribute groups' : 'Груп характеристик', 'value' => count(isset($item['attributes']) ? $item['attributes'] : array())),
+            array('label' => $is_english ? 'Variants found' : 'Знайдено варіантів', 'value' => count(isset($item['variations']) ? $item['variations'] : array())),
+            array('label' => $is_english ? 'Categories found' : 'Знайдено категорій', 'value' => count(isset($item['categories']) ? $item['categories'] : array()))
         )));
     }
 
