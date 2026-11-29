@@ -50,7 +50,7 @@ $html = <<<'HTML'
       "sku":"JKT-001",
       "brand":{"@type":"Brand","name":"UA Demo"},
       "image":["/media/jacket-main.jpg","/media/jacket-back.jpg"],
-      "offers":{"@type":"Offer","price":"1234.56","priceCurrency":"UAH"},
+      "offers":{"@type":"Offer","price":"1234.56","priceCurrency":"UAH","availability":"https://schema.org/InStock","inventoryLevel":{"value":7}},
       "additionalProperty":[{"@type":"PropertyValue","name":"Material","value":"Cotton"}]
     },
     {
@@ -88,6 +88,9 @@ check(!is_wp_error($item), 'HTML page is parsed without a source-CMS dependency'
 check($item['title'] === 'Demo Jacket', 'title is extracted from Open Graph metadata');
 check($item['short_description'] === 'Short product summary', 'short description is extracted');
 check($item['published_at'] === '2026-10-15T12:30:00+03:00', 'publication date is extracted');
+check($item['price_currency'] === 'UAH', 'price currency is extracted from structured offers');
+check($item['availability'] === 'instock', 'stock availability is extracted from structured offers');
+check($item['stock_quantity'] === 7, 'inventory quantity is extracted from structured offers');
 check(count($item['images']) >= 2, 'multiple gallery images are collected');
 check(isset($item['attributes']['sku']) && in_array('JKT-001', $item['attributes']['sku'], true), 'SKU is extracted from JSON-LD');
 check(isset($item['attributes']['brand']) && in_array('UA Demo', $item['attributes']['brand'], true), 'brand is extracted from JSON-LD');
