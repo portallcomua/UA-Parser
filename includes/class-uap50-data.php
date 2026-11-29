@@ -179,7 +179,7 @@ final class UAP50_Data {
         // Read all values from native selectors, swatches and labeled option groups.
         foreach ($xp->query('//select[@name or @id]') as $select) {
             $label = self::text($select->getAttribute('aria-label') ?: $select->getAttribute('name') ?: $select->getAttribute('id'));
-            $label = preg_replace('/^(attribute_|pa_)/i', '', $label);
+            $label = preg_replace('/^(?:attribute_|pa_)+/i', '', $label);
             if ($label === '') continue;
             foreach ($xp->query('.//option[@value and not(@disabled)]', $select) as $option) {
                 $v = self::text($option->getAttribute('data-value') ?: $option->getAttribute('value') ?: $option->textContent);
@@ -194,7 +194,7 @@ final class UAP50_Data {
             }
             if (!$label) continue;
             $value = $node->getAttribute('data-value') ?: $node->getAttribute('data-option') ?: $node->getAttribute('aria-label') ?: $node->getAttribute('title') ?: $node->textContent;
-            self::add_value($attrs, preg_replace('/^(attribute_|pa_)/i', '', $label), $value);
+            self::add_value($attrs, preg_replace('/^(?:attribute_|pa_)+/i', '', $label), $value);
         }
         $variants = array();
         $variant_nodes = array();
