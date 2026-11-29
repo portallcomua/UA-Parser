@@ -53,7 +53,7 @@ function runQueue(resume){
   }).fail(function(x){$('#uap50-crawl').prop('disabled',false);log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка кроку черги.','Queue step failed.'));});
  }
 }
-$('#uap50-results').on('change','.uap50-advanced-select, .uap50-select',function(){var any=$('.uap50-advanced-select:checked, .uap50-select:checked').length>0;$('#uap50-publish').prop('disabled',!any);});
+$('#uap50-results').on('change','.uap50-advanced-select, .uap50-select',function(){var any=$('.uap50-advanced-select:checked, .uap50-select:checked').length>0;$('#uap50-publish,#uap50-export,#uap50-export-profile-btn').prop('disabled',!any);});
 $('#uap50-results').on('click','.uap50-save-item',function(){
  var card=$(this).closest('.uap50-item'),id=String(card.data('item-id')||card.find('input[type=checkbox]').val()),items=window.UAP50Collected||currentItems;
  var item=items.find(function(x){return String(x.id)===id;});if(!item){log(tr('Не знайдено запис для збереження.','Record to save was not found.'));return;}
@@ -105,6 +105,7 @@ $('#uap50-export-profile-btn').on('click',function(){
  form.append($('<input type="hidden" name="nonce">').val(UAP50.nonce));
  form.append($('<input type="hidden" name="profile">').val($('#uap50-export-profile').val()));
  form.append($('<input type="hidden" name="delimiter">').val($('#uap50-delimiter').val()||';'));
+ form.append($('<input type="hidden" name="selected_json">').val(JSON.stringify($('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get())));
  $('body').append(form);form.trigger('submit');form.remove();
 });
 loadProfiles();
