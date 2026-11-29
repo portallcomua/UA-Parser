@@ -685,7 +685,7 @@ UAP50JS;
                         is_numeric($numeric)?$numeric:'',$currency,
                         isset($item['availability'])&&$item['availability']==='instock'?'В наявності':(isset($item['availability'])&&$item['availability']==='outofstock'?'Немає в наявності':''),
                         isset($item['stock_quantity'])&&$item['stock_quantity']!==''?(int)$item['stock_quantity']:'',
-                        $sku,isset($attrs['brand'])?implode('|',(array)$attrs['brand']):'',implode(';',array_values(array_unique($images)),
+                        $sku,isset($attrs['brand'])?implode('|',(array)$attrs['brand']):'',implode(';',array_values(array_unique($images))),
                         isset($item['description'])?wp_strip_all_tags($item['description']):'',implode('; ',$characteristics),isset($item['source_url'])?$item['source_url']:'');
                     fputcsv($out,$row,$delimiter);
                 }
