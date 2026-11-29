@@ -956,8 +956,12 @@ new UAP50_Advanced();
                     foreach ($attribute_names as $name) {
                         $value = isset($attrs[$name]) ? (array) $attrs[$name] : array();
                         if ($variant_attrs) {
-                            $value = array();
-                            foreach ($variant_attrs as $variant_name => $variant_value) if (sanitize_key($variant_name) === sanitize_key($name)) $value = (array) $variant_value;
+                            foreach ($variant_attrs as $variant_name => $variant_value) {
+                                if (sanitize_key($variant_name) === sanitize_key($name)) {
+                                    $value = (array) $variant_value;
+                                    break;
+                                }
+                            }
                         }
                         $row[] = $name;
                         $row[] = '';
