@@ -504,6 +504,7 @@ UAP50JS;
                 }
             };
             if (basename($path) === 'robots.txt') {
+                $q['scanned'] = max(0, $q['scanned'] - 1);
                 foreach (preg_split('/\r?\n/', (string) $html) as $line) {
                     if (preg_match('/^\s*Sitemap\s*:\s*(\S+)/i', $line, $match)) $enqueue_url(trim($match[1]), 0);
                 }
@@ -511,6 +512,7 @@ UAP50JS;
             }
             $xml_start = ltrim((string) $html);
             if (preg_match('/\.xml(?:\.gz)?$/i', $path) || preg_match('/^(?:<\?xml|<sitemapindex|<urlset)/i', $xml_start)) {
+                $q['scanned'] = max(0, $q['scanned'] - 1);
                 $sitemap_dom = new DOMDocument();
                 $loaded_xml = $sitemap_dom->loadXML((string) $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
                 if ($loaded_xml) {
