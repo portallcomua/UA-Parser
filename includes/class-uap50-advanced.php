@@ -496,8 +496,12 @@ UAP50JS;
     public function profile_save() {
         $this->auth(); $name=isset($_POST['name'])?sanitize_text_field(wp_unslash($_POST['name'])):''; $data=isset($_POST['data'])?json_decode(wp_unslash($_POST['data']),true):array();
         if (!$name || !is_array($data)) wp_send_json_error(array('message'=>'Вкажіть назву та параметри профілю.'),400);
+        $encoded = wp_json_encode($data);
+        if (!$encoded || strlen($encoded) > 50000) wp_send_json_error(array('message'=>'Профіль завеликий або має некоректний формат.'),400);
         $profiles=get_option('uap50_profiles',array()); if (!is_array($profiles)) $profiles=array();
-        $id=sanitize_key($name); $profiles[$id]=array('name'=>$name,'data'=>$data,'updated'=>current_time('mysql')); update_option('uap50_profiles',$profiles,false);
+        if (count($profiles) >= 100 && !isset($profiles[sanitize_key($name)])) wp_send_json_error(array('message'=>'Досягнуто ліміту 100 профілів.'),400);
+        $id=sanitize_key($name); if ($id === '') $id = 'profile-' . substr(md5($name),0,8);
+        $profiles[$id]=array('name'=>$name,'data'=>$data,'updated'=>current_time('mysql')); update_option('uap50_profiles',$profiles,false);
         wp_send_json_success(array('id'=>$id,'profiles'=>$profiles));
     }
 
