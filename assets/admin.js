@@ -44,7 +44,7 @@ jQuery(function ($) {
             html += '<label>' + tr('Категорії — через кому','Categories — comma-separated') + '<input class="uap50-edit-categories" value="' + esc((item.categories || []).join(', ')) + '"></label>';
             html += '<label>' + tr('Мітки — через кому','Tags — comma-separated') + '<input class="uap50-edit-tags" value="' + esc((item.tags || []).join(', ')) + '"></label>';
             html += '<label>' + tr('Ціна','Price') + '<input class="uap50-edit-price" value="' + esc(item.price || '') + '"></label>';
-            html += '<label>' + tr('Фото галереї — одне URL на рядок','Gallery images — one URL per line') + '<textarea class="uap50-edit-images">' + esc((item.images || []).join('\n')) + '</textarea></label>';
+            html += '<label>' + tr('Фото галереї — одне URL на рядок (перше фото — головне)','Gallery images — one URL per line (first image is featured)') + '<textarea class="uap50-edit-images">' + esc((item.images || []).join('\n')) + '</textarea></label>';
             html += '<label>' + tr('Атрибути — JSON','Attributes — JSON') + '<textarea class="uap50-edit-attributes">' + esc(JSON.stringify(item.attributes || {}, null, 2)) + '</textarea></label>';
             html += '<label>' + tr('Варіації — JSON','Variations — JSON') + '<textarea class="uap50-edit-variations">' + esc(JSON.stringify(item.variations || [], null, 2)) + '</textarea></label>';
             html += '<button type="button" class="button uap50-save-item">Зберегти зміни</button></details>';
