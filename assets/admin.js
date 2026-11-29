@@ -129,7 +129,7 @@ jQuery(function ($) {
         }).done(function (response) {
             if (!response.success) return log(response.data && response.data.message ? response.data.message : tr('Помилка публікації.','Publishing failed.'));
             progress(100, tr('Публікацію завершено','Publication completed'));
-            log(tr('Створено: ','Created: ') + response.data.count + '; '+tr('дублікатів пропущено: ','duplicates skipped: ')+' + response.data.duplicates);
+            log(tr('Створено: ','Created: ') + response.data.count + '; ' + tr('дублікатів пропущено: ','duplicates skipped: ') + response.data.duplicates);
             (response.data.created || []).forEach(function (item) {
                 log(tr('Створено #','Created #') + item.id + ': ' + item.title);
             });
