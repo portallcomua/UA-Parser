@@ -345,12 +345,19 @@ final class UAP50_Data {
             if ($link && wp_parse_url($link, PHP_URL_HOST) === wp_parse_url($url, PHP_URL_HOST) && !in_array($link, $links, true)) $links[] = esc_url_raw($link);
             if (count($links) >= 80) break;
         }
+        $schema_type = !empty($structured['@type']) ? (is_array($structured['@type']) ? reset($structured['@type']) : $structured['@type']) : '';
+        $schema_type = strtolower(preg_replace('/^.*[#\\/]/', '', (string) $schema_type));
+        $content_type = 'page';
+        if (in_array($schema_type, array('product','productgroup'), true)) $content_type = 'product';
+        elseif (in_array($schema_type, array('article','newsarticle','blogposting','report'), true)) $content_type = 'article';
+        elseif (in_array($schema_type, array('localbusiness','organization','store','professionalservice'), true)) $content_type = 'business';
+        elseif (in_array($schema_type, array('offer','realestate','productlisting'), true)) $content_type = 'ad';
         return array(
             'id'=>wp_generate_uuid4(), 'source_url'=>esc_url_raw($source), 'title'=>sanitize_text_field($title),
             'description'=>wp_kses_post($description), 'short_description'=>wp_kses_post($short_description), 'published_at'=>sanitize_text_field($published_at), 'price'=>sanitize_text_field($price), 'price_currency'=>$price_currency, 'availability'=>$availability, 'stock_quantity'=>$stock_quantity,
             'images'=>array_values(array_unique($images)), 'attributes'=>$attrs, 'variations'=>$variants,
             'categories'=>$categories, 'tags'=>$tags, 'links'=>$links,
-            'content_type'=>!empty($structured['@type']) ? sanitize_key(is_array($structured['@type']) ? reset($structured['@type']) : $structured['@type']) : 'page'
+            'content_type'=>$content_type
         );
     }
 
