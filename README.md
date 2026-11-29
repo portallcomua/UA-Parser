@@ -7,16 +7,16 @@ This is an actively developed branch, not a claim of full completion. The source
 ## Remaining work before the full specification is complete
 
 - Reliable semantic field selection and repeated product/article card mapping across diverse themes and CMS templates.
-- Advanced bulk editing, reusable import mappings and verified destination-specific importer compatibility.
-- Manual editing of collected records, image order and main-image selection.
+- Drag-and-drop gallery ordering, bulk editing and user-configurable import mappings.
+- Verification of all marketplace/importer templates against real seller accounts and importer versions.
 - Broader extraction of variants from non-standard JavaScript product configurators and validation on real stores.
 - Robust category/pagination/sitemap crawling and per-item error reporting.
-- Verified export templates for target CMS and marketplaces.
-- Complete Ukrainian/English localization, verified marketplace/importer templates, and comprehensive runtime/security testing.
+- Verified OpenCart/VirtueMart/JoomShopping importer-specific templates; current Prom and WooCommerce profiles use documented CSV schemas, while Rozetka export is an external CSV that still requires field mapping and category selection in the seller cabinet.
+- Complete translation of all server-side errors, verified importer-specific templates and comprehensive runtime/security testing.
 
-## Beta.9 work in progress
+## Current development work (beta.9)
 
-The universal extractor reads HTML and structured data (JSON-LD, Open Graph, microdata), lazy-loaded images, gallery links, native option controls and common swatch attributes. It preserves multiple attribute values and ProductGroup variants when the source exposes them. Destination publishing is handled separately; the source CMS is not assumed to be WordPress.
+The universal extractor reads HTML and structured data (JSON-LD, Open Graph, microdata), lazy-loaded images, gallery links, native option controls, common swatch attributes, WooCommerce variation JSON and Shopify-style product JSON. It preserves multiple attribute values and variants when the source exposes them. The visual editor supports title, descriptions, price, categories, tags, image URL order, attributes and variations. The first gallery image becomes the featured image. Destination publishing is handled separately; the source CMS is not assumed to be WordPress.
 
 ## Project policy
 
