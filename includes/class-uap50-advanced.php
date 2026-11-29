@@ -183,7 +183,7 @@ final class UAP50_Advanced {
         $parsed = $this->dom($html);
         if (!$parsed) return array();
         list($dom, $xp) = $parsed;
-        $cards = $xp->query('//*[@itemtype and contains(@itemtype,"Product")] | //li[contains(concat(" ",normalize-space(@class)," ")," product ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-item ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-layout ")] | //article');
+        $cards = $xp->query('//*[@itemtype and contains(@itemtype,"Product")] | //li[contains(concat(" ",normalize-space(@class)," ")," product ")] | //li[contains(concat(" ",normalize-space(@class)," ")," post ")] | //li[contains(concat(" ",normalize-space(@class)," ")," article ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-item ")] | //div[contains(concat(" ",normalize-space(@class)," ")," product-layout ")] | //div[contains(concat(" ",normalize-space(@class)," ")," article-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," post-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," news-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," blog-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," listing-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," ad-card ")] | //div[contains(concat(" ",normalize-space(@class)," ")," property-card ")] | //article');
         if (!$cards || !$cards->length) return array();
         $results = array();
         $seen = array();
@@ -234,7 +234,28 @@ final class UAP50_Advanced {
             foreach ($q->query('.//*[@itemprop="sku" or @itemprop="brand" or @itemprop="color" or @itemprop="gtin13"]', $card) as $node) {
                 $key = $node->getAttribute('itemprop');
                 $value = trim($node->getAttribute('content') ?: $node->textContent);
-                if ($key && $value) $attrs[$key] = sanitize_text_field($value);
+                if ($key && $value) {
+                    if (!isset($attrs[$key])) $attrs[$key] = array();
+                    $attrs[$key][] = sanitize_text_field($value);
+                }
+            }
+            // Apply the visual selector to every repeated card, not only the first
+            // matching node on the listing page.
+            foreach (array('brand', 'sku', 'color', 'size', 'material', 'attribute') as $field) {
+                if (empty($selectors[$field])) continue;
+                $selector_parts = preg_split('/\\s+/', trim($selectors[$field]));
+                $selector_xpath = $selector_parts ? $this->css_to_xpath(end($selector_parts)) : '';
+                if (!$selector_xpath) continue;
+                $selected_node = $q->query('.' . $selector_xpath, $card)->item(0);
+                if (!$selected_node) continue;
+                if ($selected_node instanceof DOMAttr) $selected_value = $selected_node->value;
+                elseif ($selected_node instanceof DOMElement) $selected_value = $selected_node->getAttribute('content') ?: $selected_node->getAttribute('data-value') ?: $selected_node->getAttribute('aria-label') ?: $selected_node->getAttribute('title') ?: ($selected_node->tagName === 'img' ? $selected_node->getAttribute('alt') : $selected_node->textContent);
+                else $selected_value = $selected_node->textContent;
+                $selected_value = sanitize_text_field(trim((string) $selected_value));
+                if ($selected_value !== '') {
+                    if (!isset($attrs[$field])) $attrs[$field] = array();
+                    if (!in_array($selected_value, $attrs[$field], true)) $attrs[$field][] = $selected_value;
+                }
             }
             $canonical = untrailingslashit($source);
             if (isset($seen[$canonical])) continue;
