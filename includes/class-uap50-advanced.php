@@ -58,7 +58,7 @@ final class UAP50_Advanced {
             if (isset($visited[$safe])) return new WP_Error('uap50_redirect_loop', 'Виявлено цикл перенаправлень.');
             $visited[$safe] = true;
             $response = wp_safe_remote_get($safe, array(
-                'timeout' => 20,
+                'timeout' => 15,
                 'redirection' => 0,
                 'limit_response_size' => 2500000,
                 'headers' => array('User-Agent' => 'UA-Parser/5.0 (+WordPress)')
