@@ -814,7 +814,7 @@ UAP50JS;
                     $last = array('status' => 'duplicate', 'title' => isset($item['title']) ? $item['title'] : '');
                 } else {
                     $job['created'][] = $result;
-                    $last = array('status' => 'created', 'title' => $result['title'], 'id' => $result['id'], 'images' => isset($result['images']) ? $result['images'] : 0, 'variations' => isset($result['variations']) ? $result['variations'] : 0);
+                    $last = array('status' => 'created', 'title' => $result['title'], 'id' => $result['id'], 'images' => isset($result['images']) ? $result['images'] : 0, 'variations' => isset($result['variations']) ? $result['variations'] : 0, 'variation_errors' => isset($result['variation_errors']) ? $result['variation_errors'] : array());
                 }
             }
             $job['index']++;
@@ -839,7 +839,7 @@ UAP50JS;
         if ($type === 'product') {
             $result = UAP50_Data::publish_woocommerce($item, $status);
             if (is_wp_error($result) || !empty($result['duplicate'])) return $result;
-            return array('id' => $result['id'], 'title' => $result['title'], 'images' => $result['images'], 'variations' => $result['variations']);
+            return array('id' => $result['id'], 'title' => $result['title'], 'images' => $result['images'], 'variations' => $result['variations'], 'variation_errors' => isset($result['variation_errors']) ? $result['variation_errors'] : array());
         }
         $source = esc_url_raw(isset($item['source_url']) ? $item['source_url'] : '');
         if (!$source) return new WP_Error('uap50_source', 'У матеріалу немає коректного URL джерела.');
