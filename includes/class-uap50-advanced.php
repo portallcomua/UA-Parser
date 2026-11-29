@@ -577,6 +577,25 @@ UAP50JS;
         wp_send_json_success(array('saved'=>$saved,'items'=>$current));
     }
 
+    private function csv_price($raw) {
+        $value = preg_replace('/[^0-9,.\-]/u', '', html_entity_decode(wp_strip_all_tags((string) $raw), ENT_QUOTES, 'UTF-8'));
+        if ($value === '' || $value === '-') return '';
+        $comma = strrpos($value, ',');
+        $dot = strrpos($value, '.');
+        if ($comma !== false && $dot !== false) {
+            if ($comma > $dot) $value = str_replace(',', '.', str_replace('.', '', $value));
+            else $value = str_replace(',', '', $value);
+        } elseif ($comma !== false) {
+            $parts = explode(',', $value);
+            $value = count($parts) === 2 && strlen(end($parts)) <= 2 ? str_replace(',', '.', $value) : str_replace(',', '', $value);
+        } elseif ($dot !== false && substr_count($value, '.') > 1) {
+            $parts = explode('.', $value);
+            $decimal = array_pop($parts);
+            $value = implode('', $parts) . (strlen($decimal) <= 2 ? '.' . $decimal : $decimal);
+        }
+        return is_numeric($value) ? $value : '';
+    }
+
     public function export_profile() {
         $this->auth();
         $profile = isset($_POST['profile']) ? sanitize_key($_POST['profile']) : 'csv';
@@ -714,7 +733,7 @@ UAP50JS;
                 $base=array(count($variations)?'variable':'simple',$parent_sku,isset($item['title'])?$item['title']:'',0,
                     isset($item['short_description'])?wp_strip_all_tags($item['short_description']):'',
                     isset($item['description'])?wp_strip_all_tags($item['description']):'',
-                    count($variations)?'':(isset($item['price'])?$item['price']:''),
+                    count($variations)?'':$this->csv_price(isset($item['price'])?$item['price']:''),
                     $categories,$tags,$images,'');
                 foreach ($attribute_names as $name) { $values=isset($attrs[$name])?(array)$attrs[$name]:array(); $base[]=$name; $base[]=implode(', ',$values); $base[]=1; $base[]=0; $base[]=isset($values[0])?$values[0]:''; }
                 fputcsv($out,$base,$delimiter);
@@ -722,7 +741,7 @@ UAP50JS;
                     if (!is_array($variant)) continue;
                     $variant_attrs=isset($variant['attributes'])&&is_array($variant['attributes'])?$variant['attributes']:array();
                     $variant_sku=!empty($variant['sku'])?sanitize_text_field($variant['sku']):$parent_sku.'-'.($index+1);
-                    $row=array('variation',$variant_sku,'',0,'','',isset($variant['price'])?$variant['price']:'','','',!empty($variant['image'])?$variant['image']:'',$parent_sku);
+                    $row=array('variation',$variant_sku,'',0,'','',$this->csv_price(isset($variant['price'])?$variant['price']:''),'','','',!empty($variant['image'])?$variant['image']:'',$parent_sku);
                     foreach ($attribute_names as $name) {
                         $value='';
                         foreach ($variant_attrs as $key=>$candidate) if (sanitize_title($key)===sanitize_title($name)) { $value=$candidate; break; }
