@@ -70,6 +70,78 @@ final class UAP50_Data {
         return self::absolute($raw, $base);
     }
 
+    /**
+     * Read embedded variant JSON used by WooCommerce, Shopify and similar stores.
+     * This supplements Schema.org ProductGroup data when the source exposes it.
+     */
+    private static function collect_embedded_variants($value, &$variants, &$attrs, $depth = 0) {
+        if (!is_array($value) || $depth > 8 || count($variants) >= 200) return;
+        $option_names = array();
+        if (!empty($value['options']) && is_array($value['options'])) {
+            foreach ($value['options'] as $index => $option) {
+                if (is_array($option)) $option_names[$index] = isset($option['name']) ? self::text($option['name']) : (isset($option['label']) ? self::text($option['label']) : 'Option ' . ($index + 1));
+                elseif (is_scalar($option)) $option_names[$index] = self::text($option);
+            }
+        }
+        if (!empty($value['variants']) && is_array($value['variants'])) {
+            foreach ($value['variants'] as $variant) {
+                if (!is_array($variant) || count($variants) >= 200) continue;
+                $variant_attrs = array();
+                if (!empty($variant['attributes']) && is_array($variant['attributes'])) {
+                    foreach ($variant['attributes'] as $key => $attribute_value) {
+                        if (is_array($attribute_value)) {
+                            $key = isset($attribute_value['name']) ? $attribute_value['name'] : $key;
+                            $attribute_value = isset($attribute_value['option']) ? $attribute_value['option'] : (isset($attribute_value['value']) ? $attribute_value['value'] : '');
+                        }
+                        if (!is_scalar($attribute_value)) continue;
+                        $label = preg_replace('/^(?:attribute_|pa_)+/i', '', self::text($key));
+                        $value_text = self::text($attribute_value);
+                        if ($label !== '' && $value_text !== '') $variant_attrs[$label] = $value_text;
+                    }
+                }
+                if (!$variant_attrs && !empty($variant['options']) && is_array($variant['options'])) {
+                    foreach ($variant['options'] as $index => $option_value) {
+                        $label = isset($option_names[$index]) ? $option_names[$index] : 'Option ' . ($index + 1);
+                        if (is_scalar($option_value) && self::text($option_value) !== '') $variant_attrs[$label] = self::text($option_value);
+                    }
+                }
+                if (!$variant_attrs) {
+                    for ($i = 1; $i <= 3; $i++) {
+                        $option_value = isset($variant['option' . $i]) ? self::text($variant['option' . $i]) : '';
+                        if ($option_value === '' || strtolower($option_value) === 'default title') continue;
+                        $label = isset($option_names[$i - 1]) && $option_names[$i - 1] !== '' ? $option_names[$i - 1] : 'Option ' . $i;
+                        $variant_attrs[$label] = $option_value;
+                    }
+                }
+                if (!$variant_attrs) continue;
+                foreach ($variant_attrs as $name => $variant_value) self::add_value($attrs, $name, $variant_value);
+                $offer_price = isset($variant['display_price']) ? $variant['display_price'] : (isset($variant['price']) ? $variant['price'] : (isset($variant['regular_price']) ? $variant['regular_price'] : ''));
+                $image = '';
+                if (isset($variant['image'])) {
+                    if (is_array($variant['image'])) $image = isset($variant['image']['full_src']) ? $variant['image']['full_src'] : (isset($variant['image']['src']) ? $variant['image']['src'] : (isset($variant['image']['url']) ? $variant['image']['url'] : ''));
+                    elseif (is_scalar($variant['image'])) $image = (string) $variant['image'];
+                }
+                if (!$image && isset($variant['featured_image'])) {
+                    $image = is_array($variant['featured_image']) ? (isset($variant['featured_image']['src']) ? $variant['featured_image']['src'] : '') : (is_scalar($variant['featured_image']) ? (string) $variant['featured_image'] : '');
+                }
+                $record = array(
+                    'attributes' => $variant_attrs,
+                    'sku' => isset($variant['sku']) ? self::text($variant['sku']) : '',
+                    'price' => is_scalar($offer_price) ? self::text($offer_price) : '',
+                    'image' => $image
+                );
+                $fingerprint = sha1(serialize($record));
+                $exists = false;
+                foreach ($variants as $existing_variant) if (sha1(serialize($existing_variant)) === $fingerprint) { $exists = true; break; }
+                if (!$exists) $variants[] = $record;
+            }
+        }
+        foreach ($value as $key => $child) {
+            if ($key === 'variants' || !is_array($child)) continue;
+            self::collect_embedded_variants($child, $variants, $attrs, $depth + 1);
+        }
+    }
+
     public static function extract($html, $url, $selectors = array()) {
         $old = libxml_use_internal_errors(true);
         $dom = new DOMDocument();
@@ -217,6 +289,17 @@ final class UAP50_Data {
             $variant_image = isset($variant['image']) ? $variant['image'] : '';
             if (is_array($variant_image)) $variant_image = isset($variant_image['url']) ? $variant_image['url'] : reset($variant_image);
             $variants[] = array('attributes'=>$va,'sku'=>isset($variant['sku']) ? self::text($variant['sku']) : '', 'price'=>is_array($vo) && isset($vo['price']) ? self::text($vo['price']) : '', 'image'=>$variant_image);
+        }
+        // WooCommerce commonly embeds the complete variation matrix in a data attribute.
+        foreach ($xp->query('//*[@data-product_variations or @data-product-variations]') as $variation_node) {
+            $raw_variations = $variation_node->getAttribute('data-product_variations') ?: $variation_node->getAttribute('data-product-variations');
+            $decoded_variations = json_decode(html_entity_decode($raw_variations, ENT_QUOTES, 'UTF-8'), true);
+            if (is_array($decoded_variations)) self::collect_embedded_variants(array('variants' => $decoded_variations), $variants, $attrs);
+        }
+        // Shopify and other storefronts expose product JSON in application/json scripts.
+        foreach ($xp->query('//script[@type="application/json"]') as $json_script) {
+            $embedded = json_decode(trim($json_script->textContent), true);
+            if (is_array($embedded)) self::collect_embedded_variants($embedded, $variants, $attrs);
         }
         $categories = array();
         foreach ($xp->query('//*[@itemprop="category"] | //meta[@property="article:section"]/@content') as $n) {
