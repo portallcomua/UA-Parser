@@ -307,9 +307,7 @@ final class UA_Parser_50 {
         $items = $this->results();
         if (!$items) wp_send_json_error(array('message' => 'Немає зібраних даних.'), 400);
         $selected = isset($_POST['selected_json']) ? json_decode(wp_unslash($_POST['selected_json']), true) : (isset($_POST['selected']) ? (array) wp_unslash($_POST['selected']) : array());
-        $selection_sent = isset($_POST['selected_present']) || isset($_POST['selected_json']) || isset($_POST['selected']);
-        if ($selection_sent && (!is_array($selected) || !$selected)) wp_send_json_error(array('message' => 'Оберіть хоча б один матеріал для публікації.'), 400);
-        if (!is_array($selected)) $selected = array();
+        if (!is_array($selected) || !$selected) wp_send_json_error(array('message' => 'Оберіть хоча б один матеріал для публікації.'), 400);
         if ($selected) $items = array_values(array_filter($items, function($item) use ($selected) { return in_array($item['id'], $selected, true); }));
         $type = isset($_POST['post_type']) ? sanitize_key($_POST['post_type']) : 'post';
         $status = isset($_POST['post_status']) ? sanitize_key($_POST['post_status']) : 'draft';
