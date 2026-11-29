@@ -52,6 +52,7 @@ function runQueue(resume){
   }).fail(function(x){$('#uap50-crawl').prop('disabled',false);log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Помилка кроку черги.');});
  }
 }
+$('#uap50-results').on('change','.uap50-advanced-select, .uap50-select',function(){var any=$('.uap50-advanced-select:checked, .uap50-select:checked').length>0;$('#uap50-publish').prop('disabled',!any);});
 $('#uap50-results').on('click','.uap50-save-item',function(){
  var card=$(this).closest('.uap50-item'),id=String(card.data('item-id')||card.find('input[type=checkbox]').val()),items=window.UAP50Collected||currentItems;
  var item=items.find(function(x){return String(x.id)===id;});if(!item){log('Не знайдено запис для збереження.');return;}
@@ -70,7 +71,7 @@ $('#uap50-resume-queue').on('click',function(){runQueue(true);});
 req('uap50_queue_status').done(function(r){if(r.success&&r.data.active){$('#uap50-resume-queue').show();if(r.data.url)$('#uap50-url').val(r.data.url);$('#uap50-status').text('Збережена черга: сторінок оброблено '+r.data.scanned+', залишилось '+r.data.remaining);}});
 var oldPublish=$('#uap50-publish').clone();$('#uap50-publish').off('click').on('click',function(){
  if(!window.confirm('Опублікувати зібрані матеріали?'))return;
- req('uap50_publish_advanced',{post_type:$('#uap50-type').val(),post_status:$('#uap50-post-status').val(),selected:$('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get()}).done(function(r){if(!r.success){log(r.data.message||'Помилка публікації.');return;}log('Публікація: створено '+r.data.count+', дублікатів пропущено '+r.data.duplicates+'.');(r.data.created||[]).forEach(function(x){log('Створено #'+x.id+' '+x.title+'; зображень: '+x.images);});}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Помилка публікації.');});
+ req('uap50_publish_advanced',{post_type:$('#uap50-type').val(),post_status:$('#uap50-post-status').val(),selected_json:JSON.stringify($('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get()),selected_present:1}).done(function(r){if(!r.success){log(r.data.message||'Помилка публікації.');return;}log('Публікація: створено '+r.data.count+', дублікатів пропущено '+r.data.duplicates+'.');(r.data.created||[]).forEach(function(x){log('Створено #'+x.id+' '+x.title+'; зображень: '+x.images);});}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Помилка публікації.');});
 });
 $('#uap50-export-profile-btn').on('click',function(){
  var form=$('<form method="post"></form>').attr('action',UAP50.ajax);
