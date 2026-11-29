@@ -490,6 +490,8 @@ UAP50JS;
             $row['title'] = sanitize_text_field(isset($row['title'])?$row['title']:'');
             $row['description'] = wp_kses_post(isset($row['description'])?$row['description']:'');
             $row['short_description'] = wp_kses_post(isset($row['short_description'])?$row['short_description']:'');
+            $row['categories'] = array_values(array_unique(array_filter(array_map('sanitize_text_field', (array) (isset($row['categories']) ? $row['categories'] : array())))));
+            $row['tags'] = array_values(array_unique(array_filter(array_map('sanitize_text_field', (array) (isset($row['tags']) ? $row['tags'] : array())))));
             $row['price'] = sanitize_text_field(isset($row['price'])?$row['price']:'');
             $variations = array();
             foreach (array_slice((array)(isset($row['variations'])?$row['variations']:array()),0,200) as $variant) {
@@ -514,6 +516,8 @@ UAP50JS;
                 'title' => $row['title'],
                 'description' => $row['description'],
                 'short_description' => $row['short_description'],
+                'categories' => $row['categories'],
+                'tags' => $row['tags'],
                 'price' => $row['price'],
                 'images' => $images,
                 'attributes' => $attributes,
