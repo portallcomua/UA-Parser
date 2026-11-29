@@ -869,10 +869,10 @@ UAP50JS;
         }
 
         $maps=array(
-            'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','image'=>'images','sku'=>'sku','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
-            'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','file_url'=>'images','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
-            'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','image'=>'images','product_ean'=>'sku','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
-            'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_status'=>'status','post_type'=>'type','featured_image'=>'images','categories'=>'categories','attributes'=>'attributes','source_url'=>'source_url')
+            'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','currency'=>'price_currency','image'=>'images','sku'=>'sku','categories'=>'categories','tags'=>'tags','quantity'=>'stock_quantity','availability'=>'availability','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
+            'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','product_currency'=>'price_currency','file_url'=>'images','categories'=>'categories','tags'=>'tags','product_in_stock'=>'stock_quantity','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
+            'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','currency'=>'price_currency','image'=>'images','product_ean'=>'sku','categories'=>'categories','tags'=>'tags','qty'=>'stock_quantity','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
+            'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_excerpt'=>'short_description','post_status'=>'status','post_type'=>'type','post_date'=>'date','featured_image'=>'images','categories'=>'categories','tags'=>'tags','custom_fields'=>'attributes','source_url'=>'source_url')
         );
         nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-'.$profile.'.csv');
         $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,array_keys($maps[$profile]),$delimiter);
@@ -883,9 +883,13 @@ UAP50JS;
                 if ($field==='sku') { $sku=isset($item['attributes']['sku'])?$item['attributes']['sku']:''; $value=is_array($sku)?implode('|',$sku):$sku; }
                 elseif ($field==='attributes'||$field==='variations') $value=wp_json_encode(isset($item[$field])?$item[$field]:array(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
                 elseif ($field==='categories') $value=implode('|',(array)(isset($item['categories'])?$item['categories']:array()));
+                elseif ($field==='tags') $value=implode('|',(array)(isset($item['tags'])?$item['tags']:array()));
                 elseif ($field==='images') $value=implode('|',(array)(isset($item['images'])?$item['images']:array()));
                 elseif ($field==='description') $value=wp_strip_all_tags(isset($item['description'])?$item['description']:'');
-                elseif ($field==='type') $value=!empty($item['variations'])?'variable':'simple';
+                elseif ($field==='short_description') $value=wp_strip_all_tags(isset($item['short_description'])?$item['short_description']:'');
+                elseif ($field==='price') $value=$this->csv_price(isset($item['price'])?$item['price']:'');
+                elseif ($field==='date') $value=isset($item['published_at'])?$item['published_at']:'';
+                elseif ($field==='type') $value=$profile==='wordpress' ? (!empty($item['content_type']) && $item['content_type']==='page' ? 'page' : 'post') : (!empty($item['variations'])?'variable':'simple');
                 elseif ($field==='published') $value=0;
                 elseif ($field==='status') $value='draft';
                 elseif ($field==='source_url') $value=isset($item['source_url'])?$item['source_url']:'';
