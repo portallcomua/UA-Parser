@@ -43,7 +43,7 @@ function runQueue(resume){
  $('#uap50-crawl').prop('disabled',true);$('#uap50-bar').css('width','1%');$('#uap50-percent').text('0%');$('#uap50-status').text(tr('Запуск черги…','Starting queue…'));
  if(resume){step();}else{req('uap50_queue_start',{url:url,selectors:JSON.stringify(selectors)}).done(function(r){if(!r.success){log(r.data.message||tr('Чергу не запущено.','Could not start the queue.'));return;}step();}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка запуску черги.','Queue start failed.'));$('#uap50-crawl').prop('disabled',false);});}
  function step(){
-  req('uap50_queue_step',{batch:2}).done(function(r){
+  req('uap50_queue_step',{batch:1}).done(function(r){
    if(!r.success){log(r.data.message||tr('Помилка черги.','Queue error.'));$('#uap50-crawl').prop('disabled',false);return;}
    var d=r.data, pct=d.done?100:Math.min(95,Math.round(d.scanned/(d.scanned+d.remaining+1)*100));
    currentItems=d.items||[];window.UAP50Collected=currentItems;$('#uap50-bar').css('width',pct+'%');$('#uap50-percent').text(pct+'%');$('#uap50-status').text(tr('Оброблено сторінок: ','Pages processed: ')+d.scanned+'; '+tr('у черзі: ','remaining: ')+d.remaining);
