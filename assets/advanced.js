@@ -18,14 +18,14 @@ $('#uap50-preview').on('click',preview);
 window.addEventListener('message',function(ev){
  if(ev.source!==frame[0].contentWindow||!ev.data||!ev.data.uap50Selector)return;
  var d=ev.data.uap50Selector;
- var suggested=['title','description','price','image','brand','sku','color','size','material','attribute'].includes(d.suggestedField)?d.suggestedField:'description';var kind=window.prompt('Вибрано елемент <'+d.tag+'>. Вкажіть поле (тип визначено автоматично):\n title — назва\n description — опис\n price — ціна\n image — зображення\n brand — бренд\n sku — артикул\n color — колір\n size — розмір\n material — матеріал\n attribute — інша характеристика',suggested);
+ var suggested=['title','description','price','image','brand','sku','color','size','material','attribute'].includes(d.suggestedField)?d.suggestedField:'description';var kind=window.prompt(tr('Вибрано елемент <'+d.tag+'>. Вкажіть поле (тип визначено автоматично):\n title — назва\n description — опис\n price — ціна\n image — зображення\n brand — бренд\n sku — артикул\n color — колір\n size — розмір\n material — матеріал\n attribute — інша характеристика','Selected element <'+d.tag+'>. Choose a field (type was detected automatically):\n title — title\n description — description\n price — price\n image — image\n brand — brand\n sku — SKU\n color — color\n size — size\n material — material\n attribute — custom attribute'),suggested);
  if(!kind)return;kind=kind.toLowerCase().trim();
  if(!['title','description','price','image','brand','sku','color','size','material','attribute'].includes(kind)){log(tr('Невідомий тип поля.','Unknown field type.'));return;}
  selectors[kind]=d.selector;
  req('uap50_selector_extract',{url:sourceUrl,selector:d.selector}).done(function(r){
   if(!r.success){log(r.data.message||tr('Не вдалося перевірити селектор.','Could not validate selector.'));return;}
   var vals=r.data.values||[];
-  var html='<div class="uap50-selector-row"><b>'+esc(kind)+'</b> <code>'+esc(d.selector)+'</code><button type="button" class="button-link uap50-remove-selector" data-kind="'+esc(kind)+'">Видалити</button><small>Знайдено: '+r.data.count+'</small><ul>';
+  var html='<div class="uap50-selector-row"><b>'+esc(kind)+'</b> <code>'+esc(d.selector)+'</code><button type="button" class="button-link uap50-remove-selector" data-kind="'+esc(kind)+'">'+tr('Видалити','Remove')+'</button><small>'+tr('Знайдено: ','Found: ')+r.data.count+'</small><ul>';
   vals.slice(0,5).forEach(function(v){html+='<li>'+esc(v)+'</li>';});html+='</ul></div>';
   $('#uap50-selector-fields').find('[data-kind="'+kind+'"]').remove();$('#uap50-selector-fields').append(html);
  }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка перевірки CSS-селектора.','CSS selector validation failed.'));});
@@ -34,10 +34,10 @@ $('#uap50-selector-fields').on('click','.uap50-remove-selector',function(){delet
 $('#uap50-save-profile').on('click',function(){
  var name=window.prompt(tr('Назва профілю збору:','Collection profile name:'));if(!name)return;
  sourceUrl=$('#uap50-url').val().trim()||sourceUrl;
- req('uap50_profile_save',{name:name,data:{url:sourceUrl,selectors:selectors}}).done(function(r){if(r.success){log('Профіль «'+name+'» збережено.');loadProfiles();}else log(r.data.message||'Помилка збереження профілю.');});
+ req('uap50_profile_save',{name:name,data:{url:sourceUrl,selectors:selectors}}).done(function(r){if(r.success){log(tr('Профіль «'+name+'» збережено.','Profile “'+name+'” saved.'));loadProfiles();}else log(r.data.message||tr('Помилка збереження профілю.','Could not save profile.'));});
 });
-function loadProfiles(){req('uap50_profile_list').done(function(r){if(!r.success)return;var s=$('#uap50-profile-list').empty().append('<option value="">Виберіть профіль</option>');$.each(r.data.profiles||{},function(id,p){s.append($('<option>').val(id).text(p.name));});});}
-$('#uap50-profile-list').on('change',function(){var id=$(this).val();if(!id)return;req('uap50_profile_list').done(function(r){var p=r.data.profiles[id];if(!p)return;selectors=p.data.selectors||{};if(p.data.url)$('#uap50-url').val(p.data.url);sourceUrl=p.data.url||sourceUrl;$('#uap50-selector-fields').html('<p>Завантажено селекторів: '+Object.keys(selectors).length+'. Натисніть «Завантажити попередній перегляд» для перевірки.</p>');});});
+function loadProfiles(){req('uap50_profile_list').done(function(r){if(!r.success)return;var s=$('#uap50-profile-list').empty().append('<option value="">'+tr('Виберіть профіль','Select a profile')+'</option>');$.each(r.data.profiles||{},function(id,p){s.append($('<option>').val(id).text(p.name));});});}
+$('#uap50-profile-list').on('change',function(){var id=$(this).val();if(!id)return;req('uap50_profile_list').done(function(r){var p=r.data.profiles[id];if(!p)return;selectors=p.data.selectors||{};if(p.data.url)$('#uap50-url').val(p.data.url);sourceUrl=p.data.url||sourceUrl;$('#uap50-selector-fields').html('<p>'+tr('Завантажено селекторів: ','Selectors loaded: ')+Object.keys(selectors).length+'. '+tr('Натисніть «Завантажити попередній перегляд» для перевірки.','Load the preview to verify them.')+'</p>');});});
 function runQueue(resume){
  var url=$('#uap50-url').val().trim();if(!url){log(tr('Вкажіть адресу для черги.','Enter a URL for the crawl queue.'));return;}
  $('#uap50-crawl').prop('disabled',true);$('#uap50-bar').css('width','1%');$('#uap50-percent').text('0%');$('#uap50-status').text(tr('Запуск черги…','Starting queue…'));
@@ -46,9 +46,9 @@ function runQueue(resume){
   req('uap50_queue_step',{batch:2}).done(function(r){
    if(!r.success){log(r.data.message||tr('Помилка черги.','Queue error.'));$('#uap50-crawl').prop('disabled',false);return;}
    var d=r.data, pct=d.done?100:Math.min(95,Math.round(d.scanned/(d.scanned+d.remaining+1)*100));
-   currentItems=d.items||[];window.UAP50Collected=currentItems;$('#uap50-bar').css('width',pct+'%');$('#uap50-percent').text(pct+'%');$('#uap50-status').text('Оброблено сторінок: '+d.scanned+'; у черзі: '+d.remaining);
-   var cards='<p>Знайдено матеріалів: '+(d.items||[]).length+'</p><div class="uap50-grid">';(d.items||[]).forEach(function(it){cards+='<article class="uap50-item" data-item-id="'+esc(it.id)+'"><label><input type="checkbox" class="uap50-advanced-select" checked value="'+esc(it.id)+'"> <b>'+esc(it.title||'Без назви')+'</b></label><small>'+esc(it.source_url)+'</small>';if(it.images&&it.images.length){cards+='<div class="uap50-gallery">';it.images.forEach(function(im){cards+='<img src="'+esc(im)+'" alt="" loading="lazy">';});cards+='</div><small>Фото в галереї: '+it.images.length+'</small>';}if(it.attributes){cards+='<dl class="uap50-attributes">';Object.keys(it.attributes).forEach(function(k){var vals=Array.isArray(it.attributes[k])?it.attributes[k]:[it.attributes[k]];cards+='<dt>'+esc(k)+'</dt><dd>'+esc(vals.join(' / '))+'</dd>';});cards+='</dl>';}if(it.variations&&it.variations.length)cards+='<small>Варіантів товару: '+it.variations.length+'</small>';cards+='<details class="uap50-editor"><summary>'+tr('Редагувати матеріал і галерею','Edit item and gallery')+'</summary><label>'+tr('Назва','Title')+'<input class="uap50-edit-title" value="'+esc(it.title||'')+'"></label><label>'+tr('Опис','Description')+'<textarea class="uap50-edit-description">'+esc(it.description||'')+'</textarea></label><label>'+tr('Короткий опис','Short description')+'<textarea class="uap50-edit-short-description">'+esc(it.short_description||'')+'</textarea></label><label>'+tr('Ціна','Price')+'<input class="uap50-edit-price" value="'+esc(it.price||'')+'"></label><label>'+tr('Фото галереї — одне URL на рядок','Gallery images — one URL per line')+'<textarea class="uap50-edit-images">'+esc((it.images||[]).join('\n'))+'</textarea></label><label>'+tr('Атрибути — JSON','Attributes — JSON')+'<textarea class="uap50-edit-attributes">'+esc(JSON.stringify(it.attributes||{},null,2))+'</textarea></label><label>'+tr('Варіації — JSON','Variations — JSON')+'<textarea class="uap50-edit-variations">'+esc(JSON.stringify(it.variations||[],null,2))+'</textarea></label><button type="button" class="button uap50-save-item">'+tr('Зберегти зміни','Save changes')+'</button></details><p>'+esc((it.description||'').replace(/<[^>]*>/g,'').slice(0,180))+'</p></article>';});cards+='</div>';$('#uap50-results').html(cards);$('#uap50-publish,#uap50-export,#uap50-export-profile-btn').prop('disabled',!(d.items||[]).length);
-   if(d.done){$('#uap50-status').text(tr('Чергу завершено','Queue completed'));$('#uap50-crawl').prop('disabled',false);log(tr('Черга завершена. Сторінок: ','Queue completed. Pages: ')+d.scanned+'; нових матеріалів: '+d.added+'; помилок: '+d.errors+'.');(d.error_messages||[]).forEach(function(e){log('Помилка: '+e);});}
+   currentItems=d.items||[];window.UAP50Collected=currentItems;$('#uap50-bar').css('width',pct+'%');$('#uap50-percent').text(pct+'%');$('#uap50-status').text(tr('Оброблено сторінок: ','Pages processed: ')+d.scanned+'; '+tr('у черзі: ','remaining: ')+d.remaining);
+   var cards='<p>'+tr('Знайдено матеріалів: ','Items found: ')+(d.items||[]).length+'</p><div class="uap50-grid">';(d.items||[]).forEach(function(it){cards+='<article class="uap50-item" data-item-id="'+esc(it.id)+'"><label><input type="checkbox" class="uap50-advanced-select" checked value="'+esc(it.id)+'"> <b>'+esc(it.title||tr('Без назви','Untitled'))+'</b></label><small>'+esc(it.source_url)+'</small>';if(it.images&&it.images.length){cards+='<div class="uap50-gallery">';it.images.forEach(function(im){cards+='<img src="'+esc(im)+'" alt="" loading="lazy">';});cards+='</div><small>'+tr('Фото в галереї: ','Gallery images: ')+it.images.length+'</small>';}if(it.attributes){cards+='<dl class="uap50-attributes">';Object.keys(it.attributes).forEach(function(k){var vals=Array.isArray(it.attributes[k])?it.attributes[k]:[it.attributes[k]];cards+='<dt>'+esc(k)+'</dt><dd>'+esc(vals.join(' / '))+'</dd>';});cards+='</dl>';}if(it.variations&&it.variations.length)cards+='<small>'+tr('Варіантів товару: ','Product variations: ')+it.variations.length+'</small>';cards+='<details class="uap50-editor"><summary>'+tr('Редагувати матеріал і галерею','Edit item and gallery')+'</summary><label>'+tr('Назва','Title')+'<input class="uap50-edit-title" value="'+esc(it.title||'')+'"></label><label>'+tr('Опис','Description')+'<textarea class="uap50-edit-description">'+esc(it.description||'')+'</textarea></label><label>'+tr('Короткий опис','Short description')+'<textarea class="uap50-edit-short-description">'+esc(it.short_description||'')+'</textarea></label><label>'+tr('Ціна','Price')+'<input class="uap50-edit-price" value="'+esc(it.price||'')+'"></label><label>'+tr('Фото галереї — одне URL на рядок','Gallery images — one URL per line')+'<textarea class="uap50-edit-images">'+esc((it.images||[]).join('\n'))+'</textarea></label><label>'+tr('Атрибути — JSON','Attributes — JSON')+'<textarea class="uap50-edit-attributes">'+esc(JSON.stringify(it.attributes||{},null,2))+'</textarea></label><label>'+tr('Варіації — JSON','Variations — JSON')+'<textarea class="uap50-edit-variations">'+esc(JSON.stringify(it.variations||[],null,2))+'</textarea></label><button type="button" class="button uap50-save-item">'+tr('Зберегти зміни','Save changes')+'</button></details><p>'+esc((it.description||'').replace(/<[^>]*>/g,'').slice(0,180))+'</p></article>';});cards+='</div>';$('#uap50-results').html(cards);$('#uap50-publish,#uap50-export,#uap50-export-profile-btn').prop('disabled',!(d.items||[]).length);
+   if(d.done){$('#uap50-status').text(tr('Чергу завершено','Queue completed'));$('#uap50-crawl').prop('disabled',false);log(tr('Черга завершена. Сторінок: ','Queue completed. Pages: ')+d.scanned+'; нових матеріалів: '+d.added+'; помилок: '+d.errors+'.');(d.error_messages||[]).forEach(function(e){log(tr('Помилка: ','Error: ')+e);});}
    else window.setTimeout(step,150);
   }).fail(function(x){$('#uap50-crawl').prop('disabled',false);log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка кроку черги.','Queue step failed.'));});
  }
@@ -74,30 +74,30 @@ req('uap50_queue_status').done(function(r){if(r.success&&r.data.active){$('#uap5
 var oldPublish=$('#uap50-publish').clone();$('#uap50-publish').off('click').on('click',function(){
  var selectedIds=$('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get();
  if(!selectedIds.length){log(tr('Оберіть хоча б один матеріал.','Select at least one item.'));return;}
- if(!window.confirm('Опублікувати '+selectedIds.length+' вибраних матеріалів?'))return;
+ if(!window.confirm(tr('Опублікувати '+selectedIds.length+' вибраних матеріалів?','Publish '+selectedIds.length+' selected items?')))return;
  var button=$(this);button.prop('disabled',true);progress(0,tr('Підготовка публікації…','Preparing publication…'));
  req('uap50_publish_start',{post_type:$('#uap50-type').val(),post_status:$('#uap50-post-status').val(),selected_json:JSON.stringify(selectedIds)}).done(function(startResponse){
-  if(!startResponse.success){log(startResponse.data.message||'Не вдалося запустити публікацію.');button.prop('disabled',false);return;}
-  log('Публікацію запущено: '+startResponse.data.total+' матеріалів.');
+  if(!startResponse.success){log(startResponse.data.message||tr('Не вдалося запустити публікацію.','Could not start publication.'));button.prop('disabled',false);return;}
+  log(tr('Публікацію запущено: ','Publication started: ')+startResponse.data.total+' '+tr('матеріалів.','items.'));
   function step(){
    req('uap50_publish_step').done(function(response){
     if(!response.success){log(response.data.message||'Помилка кроку публікації.');button.prop('disabled',false);progress(0,tr('Публікацію перервано','Publication interrupted'));return;}
-    var d=response.data;progress(d.percent,'Опубліковано '+d.processed+' із '+d.total);
+    var d=response.data;progress(d.percent,tr('Опубліковано ','Published ')+d.processed+tr(' із ',' of ')+d.total);
     if(d.last){
-     if(d.last.status==='created')log('Створено #'+d.last.id+': '+d.last.title+'; зображень: '+(d.last.images||0)+'; варіацій: '+(d.last.variations||0));
-     else if(d.last.status==='duplicate')log('Дублікат пропущено: '+d.last.title);
-     else log('Помилка «'+(d.last.title||'матеріал')+'»: '+d.last.message);
+     if(d.last.status==='created')log(tr('Створено #','Created #')+d.last.id+': '+d.last.title+'; '+tr('зображень: ','images: ')+(d.last.images||0)+'; '+tr('варіацій: ','variations: ')+(d.last.variations||0));
+     else if(d.last.status==='duplicate')log(tr('Дублікат пропущено: ','Duplicate skipped: ')+d.last.title);
+     else log(tr('Помилка «'+(d.last.title||'матеріал')+'»: '+d.last.message,'Error for “'+(d.last.title||'item')+'”: '+d.last.message));
     }
     if(d.done){
-     log('Публікацію завершено. Створено: '+d.created.length+'; дублікатів: '+d.duplicates+'; помилок: '+d.errors.length+'.');
-     (d.errors||[]).forEach(function(e){log('Не вдалося опублікувати «'+e.title+'»: '+e.message);});
+     log(tr('Публікацію завершено. Створено: ','Publication completed. Created: ')+d.created.length+'; '+tr('дублікатів: ','duplicates: ')+d.duplicates+'; '+tr('помилок: ','errors: ')+d.errors.length+'.');
+     (d.errors||[]).forEach(function(e){log(tr('Не вдалося опублікувати «'+e.title+'»: '+e.message,'Could not publish “'+e.title+'”: '+e.message));});
      button.prop('disabled',$('.uap50-advanced-select:checked, .uap50-select:checked').length===0);
      progress(100,tr('Публікацію завершено','Publication completed'));
     }else window.setTimeout(step,120);
-   }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Помилка зв’язку під час публікації.');button.prop('disabled',false);progress(0,tr('Публікацію перервано','Publication interrupted'));});
+   }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка зв’язку під час публікації.','Network error during publication.'));button.prop('disabled',false);progress(0,tr('Публікацію перервано','Publication interrupted'));});
   }
   step();
- }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Не вдалося запустити публікацію.');button.prop('disabled',false);progress(0,'Помилка запуску');});
+ }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Не вдалося запустити публікацію.');button.prop('disabled',false);progress(0,tr('Помилка запуску','Start failed'));});
 });
 $('#uap50-export-profile-btn').on('click',function(){
  var form=$('<form method="post"></form>').attr('action',UAP50.ajax);
