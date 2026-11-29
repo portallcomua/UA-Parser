@@ -243,14 +243,40 @@ final class UAP50_Data {
         );
     }
 
-    private static function safe_remote_image($url) {
-        $url = esc_url_raw((string)$url, array('http','https'));
+    /**
+     * Reject local/private/reserved destinations for source requests and image imports.
+     * Every DNS answer is checked so a mixed public/private DNS response is not accepted.
+     */
+    public static function is_safe_remote_url($url) {
+        $url = esc_url_raw((string) $url, array('http', 'https'));
         if (!$url || !wp_http_validate_url($url)) return false;
-        $host = strtolower((string)wp_parse_url($url, PHP_URL_HOST));
-        if (!$host || $host === 'localhost' || substr($host,-6) === '.local') return false;
-        if (filter_var($host,FILTER_VALIDATE_IP)) return filter_var($host,FILTER_VALIDATE_IP,FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE) !== false;
-        $ip = gethostbyname($host);
-        return $ip !== $host && filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE) !== false;
+        $host = strtolower(trim((string) wp_parse_url($url, PHP_URL_HOST), '[]'));
+        if (!$host || $host === 'localhost' || substr($host, -6) === '.local' || substr($host, -10) === '.localhost') return false;
+        $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+        if (filter_var($host, FILTER_VALIDATE_IP)) return filter_var($host, FILTER_VALIDATE_IP, $flags) !== false;
+        $addresses = array();
+        if (function_exists('dns_get_record')) {
+            $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+            if (is_array($records)) {
+                foreach ($records as $record) {
+                    if (!empty($record['ip'])) $addresses[] = $record['ip'];
+                    if (!empty($record['ipv6'])) $addresses[] = $record['ipv6'];
+                }
+            }
+        }
+        if (!$addresses) {
+            $ipv4 = gethostbyname($host);
+            if ($ipv4 !== $host) $addresses[] = $ipv4;
+        }
+        if (!$addresses) return false;
+        foreach (array_unique($addresses) as $address) {
+            if (!filter_var($address, FILTER_VALIDATE_IP, $flags)) return false;
+        }
+        return true;
+    }
+
+    private static function safe_remote_image($url) {
+        return self::is_safe_remote_url($url);
     }
 
     private static function sideload($url, $post_id) {
