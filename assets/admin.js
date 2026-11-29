@@ -30,7 +30,7 @@ jQuery(function ($) {
         }
         var html = '<div class="uap50-grid">';
         collected.forEach(function (item) {
-            html += '<article class="uap50-item" data-item-id="' + esc(item.id) + '"><label><input type="checkbox" class="uap50-select" checked value="' + esc(item.id) + '"> <b>' + esc(item.title || tr('Без назви','Untitled')) + '</b></label>';
+            html += '<article class="uap50-item" data-item-id="' + esc(item.id) + '" data-content-type="' + esc(item.content_type || 'page') + '"><label><input type="checkbox" class="uap50-select" checked value="' + esc(item.id) + '"> <b>' + esc(item.title || tr('Без назви','Untitled')) + '</b></label>';
             html += '<small>' + tr('Тип: ','Type: ') + esc(item.content_type || 'page') + '</small>';
             html += '<small>' + esc(item.source_url) + '</small>';
             if (item.images && item.images.length) {
@@ -65,6 +65,7 @@ jQuery(function ($) {
         });
         html += '</div>';
         $('#uap50-results').html(html);
+        $('#uap50-source-filter').trigger('change');
         $('#uap50-publish,#uap50-export,#uap50-export-profile-btn').prop('disabled', false);
     }
 
