@@ -232,14 +232,24 @@ final class UA_Parser_50 {
         $url = isset($_POST['url']) ? wp_unslash($_POST['url']) : '';
         $html = $this->get_html($url);
         if (is_wp_error($html)) wp_send_json_error(array('message' => $html->get_error_message()), 400);
-        $item = $this->extract($html, $url);
+        $item = UAP50_Data::extract($html, $url);
         if (is_wp_error($item)) wp_send_json_error(array('message' => $item->get_error_message()), 400);
         $key = self::STORE . get_current_user_id();
         $items = get_transient($key);
         if (!is_array($items)) $items = array();
-        $items[] = $item;
+        $source = untrailingslashit($item['source_url']);
+        $found = false;
+        foreach ($items as $index => $existing) {
+            if (!empty($existing['source_url']) && untrailingslashit($existing['source_url']) === $source) {
+                $item['id'] = isset($existing['id']) ? $existing['id'] : $item['id'];
+                $items[$index] = $item;
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) $items[] = $item;
         set_transient($key, $items, DAY_IN_SECONDS);
-        wp_send_json_success(array('items' => $items, 'count' => count($items)));
+        wp_send_json_success(array('items' => $items, 'count' => count($items), 'updated' => $found));
     }
 
     public function crawl() {
