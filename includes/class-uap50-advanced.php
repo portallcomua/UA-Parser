@@ -699,7 +699,7 @@ UAP50JS;
     public function publish_advanced() {
         $this->auth();
         $items=get_transient(self::ITEMS.get_current_user_id()); if (!is_array($items)) $items=array();
-        $selected=isset($_POST['selected_json'])?json_decode(wp_unslash($_POST['selected_json']),true):(isset($_POST['selected'])?(array)wp_unslash($_POST['selected']):array()); $selection_sent=isset($_POST['selected_present'])||isset($_POST['selected_json'])||isset($_POST['selected']); if ($selection_sent && (!is_array($selected)||!$selected)) wp_send_json_error(array('message'=>'Оберіть хоча б один матеріал для публікації.'),400); if (!is_array($selected)) $selected=array(); if ($selected) $items=array_values(array_filter($items,function($it)use($selected){return in_array($it['id'],$selected,true);}));
+        $selected=isset($_POST['selected_json'])?json_decode(wp_unslash($_POST['selected_json']),true):(isset($_POST['selected'])?(array)wp_unslash($_POST['selected']):array()); if (!is_array($selected)||!$selected) wp_send_json_error(array('message'=>'Оберіть хоча б один матеріал для публікації.'),400); $items=array_values(array_filter($items,function($it)use($selected){return in_array($it['id'],$selected,true);}));
         $type=isset($_POST['post_type'])?sanitize_key($_POST['post_type']):'product'; $status=isset($_POST['post_status'])?sanitize_key($_POST['post_status']):'draft';
         if (!in_array($type,array('product','post','page'),true)) wp_send_json_error(array('message'=>'Непідтримуваний тип.'),400); if ($type==='product' && !class_exists('WooCommerce')) wp_send_json_error(array('message'=>'Для публікації товарів потрібен WooCommerce.'),400);
         if (!in_array($status,array('draft','publish'),true)) $status='draft';
