@@ -535,6 +535,12 @@ UAP50JS;
         $this->auth();
         $profile=isset($_POST['profile'])?sanitize_key($_POST['profile']):'csv';
         $items=get_transient(self::ITEMS.get_current_user_id()); if (!is_array($items)) $items=array();
+        if (isset($_POST['selected_json'])) {
+            $selected = json_decode(wp_unslash($_POST['selected_json']), true);
+            if (!is_array($selected) || !$selected) wp_send_json_error(array('message'=>'Оберіть хоча б один матеріал для експорту.'),400);
+            $items = array_values(array_filter($items, function($item) use ($selected) { return !empty($item['id']) && in_array($item['id'], $selected, true); }));
+            if (!$items) wp_send_json_error(array('message'=>'Вибрані матеріали не знайдено.'),400);
+        }
         $maps=array(
             'prom'=>array('Назва_позиції'=>'title','Опис'=>'description','Ціна'=>'price','Посилання_зображення'=>'images','Код_товару'=>'sku','Характеристики'=>'attributes','Варіанти'=>'variations','Посилання_джерела'=>'source_url'),
             'rozetka'=>array('title_ua'=>'title','description_ua'=>'description','price'=>'price','images'=>'images','article'=>'sku','attributes'=>'attributes','variations'=>'variations','source_url'=>'source_url'),
@@ -546,6 +552,79 @@ UAP50JS;
         );
         if (!isset($maps[$profile])) wp_send_json_error(array('message'=>'Невідомий профіль експорту.'),400);
         $delimiter = isset($_POST['delimiter']) ? substr(sanitize_text_field(wp_unslash($_POST['delimiter'])), 0, 1) : ';'; if ($delimiter === '') $delimiter = ';';
+        if ($profile === 'woocommerce') {
+            $attribute_names = array();
+            foreach ($items as $item) {
+                foreach ((array) (isset($item['attributes']) ? $item['attributes'] : array()) as $name => $values) {
+                    if (strtolower((string) $name) === 'sku') continue;
+                    if (!in_array((string) $name, $attribute_names, true) && count($attribute_names) < 10) $attribute_names[] = (string) $name;
+                }
+            }
+            $header = array('Type','SKU','Name','Published','Short description','Description','Regular price','Categories','Tags','Images','Parent');
+            foreach ($attribute_names as $index => $name) {
+                $n = $index + 1;
+                $header[] = 'Attribute ' . $n . ' name';
+                $header[] = 'Attribute ' . $n . ' value(s)';
+                $header[] = 'Attribute ' . $n . ' visible';
+                $header[] = 'Attribute ' . $n . ' global';
+                $header[] = 'Attribute ' . $n . ' default';
+            }
+            nocache_headers();
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename=ua-parser-woocommerce.csv');
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\\xEF\\xBB\\xBF");
+            fputcsv($out, $header, $delimiter);
+            foreach ($items as $item) {
+                $attrs = isset($item['attributes']) && is_array($item['attributes']) ? $item['attributes'] : array();
+                $sku_values = isset($attrs['sku']) ? (array) $attrs['sku'] : array();
+                $parent_sku = !empty($sku_values[0]) ? sanitize_text_field($sku_values[0]) : 'UAP-' . strtoupper(substr(hash('sha256', isset($item['source_url']) ? $item['source_url'] : wp_json_encode($item)), 0, 12));
+                $variations = isset($item['variations']) && is_array($item['variations']) ? $item['variations'] : array();
+                $image_list = implode('|', (array) (isset($item['images']) ? $item['images'] : array()));
+                $categories = implode('|', (array) (isset($item['categories']) ? $item['categories'] : array()));
+                $tags = implode('|', (array) (isset($item['tags']) ? $item['tags'] : array()));
+                $base = array(
+                    count($variations) ? 'variable' : 'simple',
+                    $parent_sku,
+                    isset($item['title']) ? $item['title'] : '',
+                    0,
+                    isset($item['short_description']) ? wp_strip_all_tags($item['short_description']) : '',
+                    isset($item['description']) ? wp_strip_all_tags($item['description']) : '',
+                    count($variations) ? '' : (isset($item['price']) ? $item['price'] : ''),
+                    $categories,
+                    $tags,
+                    $image_list,
+                    ''
+                );
+                foreach ($attribute_names as $name) {
+                    $values = isset($attrs[$name]) ? (array) $attrs[$name] : array();
+                    $base[] = $name;
+                    $base[] = implode('|', $values);
+                    $base[] = 1;
+                    $base[] = 0;
+                    $base[] = isset($values[0]) ? $values[0] : '';
+                }
+                fputcsv($out, $base, $delimiter);
+                foreach ($variations as $vindex => $variant) {
+                    if (!is_array($variant)) continue;
+                    $variant_attrs = isset($variant['attributes']) && is_array($variant['attributes']) ? $variant['attributes'] : array();
+                    $variant_sku = !empty($variant['sku']) ? sanitize_text_field($variant['sku']) : $parent_sku . '-' . ($vindex + 1);
+                    $row = array('variation', $variant_sku, '', 0, '', '', isset($variant['price']) ? $variant['price'] : '', '', '', !empty($variant['image']) ? $variant['image'] : '', $parent_sku);
+                    foreach ($attribute_names as $name) {
+                        $value = '';
+                        foreach ($variant_attrs as $key => $candidate) if (sanitize_title($key) === sanitize_title($name)) { $value = $candidate; break; }
+                        $row[] = $name;
+                        $row[] = is_array($value) ? implode('|', $value) : (string) $value;
+                        $row[] = 1;
+                        $row[] = 0;
+                        $row[] = '';
+                    }
+                    fputcsv($out, $row, $delimiter);
+                }
+            }
+            fclose($out);
+            exit;
+        }
         nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-'.$profile.'.csv');
         $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,array_keys($maps[$profile]),$delimiter);
         foreach ($items as $item) {
