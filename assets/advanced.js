@@ -87,7 +87,7 @@ var oldPublish=$('#uap50-publish').clone();$('#uap50-publish').off('click').on('
     if(!response.success){log(response.data.message||'Помилка кроку публікації.');button.prop('disabled',false);progress(0,tr('Публікацію перервано','Publication interrupted'));return;}
     var d=response.data;progress(d.percent,tr('Опубліковано ','Published ')+d.processed+tr(' із ',' of ')+d.total);
     if(d.last){
-     if(d.last.status==='created')log(tr('Створено #','Created #')+d.last.id+': '+d.last.title+'; '+tr('зображень: ','images: ')+(d.last.images||0)+'; '+tr('варіацій: ','variations: ')+(d.last.variations||0));
+     if(d.last.status==='created'){log(tr('Створено #','Created #')+d.last.id+': '+d.last.title+'; '+tr('зображень: ','images: ')+(d.last.images||0)+'; '+tr('варіацій: ','variations: ')+(d.last.variations||0));(d.last.variation_errors||[]).forEach(function(e){log(tr('Помилка варіації: ','Variation error: ')+e);});}
      else if(d.last.status==='duplicate')log(tr('Дублікат пропущено: ','Duplicate skipped: ')+d.last.title);
      else log(tr('Помилка «'+(d.last.title||'матеріал')+'»: '+d.last.message,'Error for “'+(d.last.title||'item')+'”: '+d.last.message));
     }
