@@ -563,7 +563,7 @@ UAP50JS;
             $source=esc_url_raw(isset($item['source_url'])?$item['source_url']:''); if (!$source) continue;
             $found=get_posts(array('post_type'=>$type==='product'?'product':$type,'post_status'=>'any','meta_key'=>'_uap50_source_url','meta_value'=>$source,'fields'=>'ids','numberposts'=>1));
             if ($found) {$dupes++;continue;}
-            $title=sanitize_text_field(isset($item['title'])?$item['title']:'Без назви'); $desc=wp_kses_post(isset($item['description'])?$item['description']:'');
+            $title=sanitize_text_field(isset($item['title'])?$item['title']:'Без назви'); $desc=wp_kses_post(isset($item['description'])?$item['description']:''); $excerpt=wp_kses_post(isset($item['short_description'])?$item['short_description']:'');
             if ($type==='product') {
                 $p=new WC_Product_Simple(); $p->set_name($title); $p->set_status($status); $p->set_description($desc);
                 $raw=preg_replace('/[^0-9,.]/u','',isset($item['price'])?$item['price']:''); if (substr_count($raw,',')===1 && strpos($raw,'.')===false) $raw=str_replace(',','.',$raw); else $raw=str_replace(',','',$raw);
@@ -581,12 +581,30 @@ UAP50JS;
                     if (!empty($item['attributes']['sku']) && !wc_get_product_id_by_sku($item['attributes']['sku'])) $p->set_sku(sanitize_text_field($item['attributes']['sku']));
                 }
                 $id=$p->save();
-            } else $id=wp_insert_post(array('post_type'=>$type,'post_status'=>$status,'post_title'=>$title,'post_content'=>$desc,'meta_input'=>array('_uap50_source_url'=>$source)),true);
+            } else {
+                $post_data = array(
+                    'post_type' => $type,
+                    'post_status' => $status,
+                    'post_title' => $title,
+                    'post_content' => $desc,
+                    'post_excerpt' => $excerpt,
+                    'meta_input' => array(
+                        '_uap50_source_url' => $source,
+                        '_uap50_source_attributes' => wp_json_encode(isset($item['attributes']) ? $item['attributes'] : array(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        '_uap50_source_price' => sanitize_text_field(isset($item['price']) ? $item['price'] : '')
+                    )
+                );
+                if (!empty($item['published_at']) && strtotime($item['published_at'])) {
+                    $post_data['post_date'] = wp_date('Y-m-d H:i:s', strtotime($item['published_at']));
+                    $post_data['post_date_gmt'] = get_gmt_from_date($post_data['post_date']);
+                }
+                $id = wp_insert_post($post_data, true);
+            }
             if (is_wp_error($id) || !$id) continue;
             if ($type !== 'product' && !empty($item['categories']) && is_array($item['categories'])) { $term_ids=array(); foreach ($item['categories'] as $term_name) { $term=term_exists($term_name,'category'); if (!$term) $term=wp_insert_term($term_name,'category'); if (!is_wp_error($term)) $term_ids[]=(int)(is_array($term)?$term['term_id']:$term); } if ($term_ids) wp_set_post_categories($id,array_values(array_unique($term_ids)),false); }
             if ($type !== 'product' && !empty($item['tags']) && is_array($item['tags'])) wp_set_post_tags($id,$item['tags'],false);
             $gallery=array(); foreach ((array)(isset($item['images'])?$item['images']:array()) as $idx=>$img) {
-                if ($idx>=15) break; if (!wp_http_validate_url($img)) continue;
+                if ($idx>=15) break; if (!UAP50_Data::is_safe_remote_url($img)) continue;
                 require_once ABSPATH.'wp-admin/includes/media.php'; require_once ABSPATH.'wp-admin/includes/file.php'; require_once ABSPATH.'wp-admin/includes/image.php';
                 $att=media_sideload_image(esc_url_raw($img),$id,null,'id'); if (!is_wp_error($att) && $att) $gallery[]=(int)$att;
             }
