@@ -8,6 +8,7 @@ final class UAP50_Advanced {
     const NONCE = 'uap50_nonce';
     const QUEUE = 'uap50_queue_';
     const ITEMS = 'uap50_items_';
+    const PUBLISH = 'uap50_publish_';
 
     public function __construct() {
         add_action('wp_ajax_uap50_preview', array($this, 'preview'));
@@ -20,6 +21,8 @@ final class UAP50_Advanced {
         add_action('wp_ajax_uap50_items_update', array($this, 'items_update'));
         add_action('wp_ajax_uap50_export_profile', array($this, 'export_profile'));
         add_action('wp_ajax_uap50_publish_advanced', array($this, 'publish_advanced'));
+        add_action('wp_ajax_uap50_publish_start', array($this, 'publish_start'));
+        add_action('wp_ajax_uap50_publish_step', array($this, 'publish_step'));
         add_action('admin_enqueue_scripts', array($this, 'assets'));
     }
 
@@ -543,6 +546,153 @@ UAP50JS;
             fputcsv($out,$row,$delimiter);
         }
         fclose($out); exit;
+    }
+
+    /**
+     * Start a resumable publisher. Only the selected IDs are stored; source records
+     * remain in the per-user collection transient to keep job state small.
+     */
+    public function publish_start() {
+        $this->auth();
+        $items = get_transient(self::ITEMS . get_current_user_id());
+        if (!is_array($items) || !$items) wp_send_json_error(array('message' => 'Немає зібраних матеріалів.'), 400);
+        $selected = isset($_POST['selected_json']) ? json_decode(wp_unslash($_POST['selected_json']), true) : null;
+        if (!is_array($selected) || !$selected) wp_send_json_error(array('message' => 'Оберіть хоча б один матеріал для публікації.'), 400);
+        $selected = array_values(array_unique(array_map('sanitize_text_field', $selected)));
+        $available = array();
+        foreach ($items as $item) if (!empty($item['id'])) $available[$item['id']] = true;
+        $selected = array_values(array_filter($selected, function($id) use ($available) { return isset($available[$id]); }));
+        if (!$selected) wp_send_json_error(array('message' => 'Вибрані матеріали не знайдено. Оновіть результати та спробуйте ще раз.'), 400);
+        $type = isset($_POST['post_type']) ? sanitize_key($_POST['post_type']) : 'post';
+        $status = isset($_POST['post_status']) ? sanitize_key($_POST['post_status']) : 'draft';
+        if (!in_array($type, array('product', 'post', 'page'), true)) wp_send_json_error(array('message' => 'Непідтримуваний тип публікації.'), 400);
+        if ($type === 'product' && !class_exists('WooCommerce')) wp_send_json_error(array('message' => 'Для публікації товарів потрібен активний WooCommerce.'), 400);
+        if (!in_array($status, array('draft', 'publish'), true)) $status = 'draft';
+        $job = array(
+            'ids' => $selected,
+            'index' => 0,
+            'type' => $type,
+            'status' => $status,
+            'created' => array(),
+            'duplicates' => 0,
+            'errors' => array(),
+            'started' => time()
+        );
+        set_transient(self::PUBLISH . get_current_user_id(), $job, DAY_IN_SECONDS);
+        wp_send_json_success(array('started' => true, 'total' => count($selected), 'type' => $type, 'status' => $status));
+    }
+
+    /**
+     * Process one selected item per AJAX request so large imports do not time out
+     * and the UI can display real progress and per-item errors.
+     */
+    public function publish_step() {
+        $this->auth();
+        $uid = get_current_user_id();
+        $key = self::PUBLISH . $uid;
+        $job = get_transient($key);
+        if (!is_array($job) || empty($job['ids'])) wp_send_json_error(array('message' => 'Немає активного завдання публікації.'), 400);
+        $items = get_transient(self::ITEMS . $uid);
+        if (!is_array($items)) $items = array();
+        $total = count($job['ids']);
+        $last = null;
+        if ($job['index'] < $total) {
+            $wanted = $job['ids'][$job['index']];
+            $item = null;
+            foreach ($items as $candidate) if (!empty($candidate['id']) && $candidate['id'] === $wanted) { $item = $candidate; break; }
+            if (!$item) {
+                $job['errors'][] = array('id' => $wanted, 'title' => '', 'message' => 'Матеріал більше не знайдено у наборі.');
+                $last = array('status' => 'error', 'title' => '', 'message' => 'Матеріал не знайдено.');
+            } else {
+                $result = $this->publish_one($item, $job['type'], $job['status']);
+                if (is_wp_error($result)) {
+                    $message = $result->get_error_message();
+                    $job['errors'][] = array('id' => $wanted, 'title' => isset($item['title']) ? $item['title'] : '', 'message' => $message);
+                    $last = array('status' => 'error', 'title' => isset($item['title']) ? $item['title'] : '', 'message' => $message);
+                } elseif (!empty($result['duplicate'])) {
+                    $job['duplicates']++;
+                    $last = array('status' => 'duplicate', 'title' => isset($item['title']) ? $item['title'] : '');
+                } else {
+                    $job['created'][] = $result;
+                    $last = array('status' => 'created', 'title' => $result['title'], 'id' => $result['id'], 'images' => isset($result['images']) ? $result['images'] : 0, 'variations' => isset($result['variations']) ? $result['variations'] : 0);
+                }
+            }
+            $job['index']++;
+            set_transient($key, $job, DAY_IN_SECONDS);
+        }
+        $done = $job['index'] >= $total;
+        if ($done) delete_transient($key);
+        wp_send_json_success(array(
+            'processed' => $job['index'],
+            'total' => $total,
+            'percent' => $total ? (int) floor(($job['index'] / $total) * 100) : 100,
+            'done' => $done,
+            'last' => $last,
+            'created' => $done ? $job['created'] : array(),
+            'duplicates' => $job['duplicates'],
+            'errors' => $done ? $job['errors'] : array(),
+            'error_count' => count($job['errors'])
+        ));
+    }
+
+    private function publish_one($item, $type, $status) {
+        if ($type === 'product') {
+            $result = UAP50_Data::publish_woocommerce($item, $status);
+            if (is_wp_error($result) || !empty($result['duplicate'])) return $result;
+            return array('id' => $result['id'], 'title' => $result['title'], 'images' => $result['images'], 'variations' => $result['variations']);
+        }
+        $source = esc_url_raw(isset($item['source_url']) ? $item['source_url'] : '');
+        if (!$source) return new WP_Error('uap50_source', 'У матеріалу немає коректного URL джерела.');
+        $existing = get_posts(array(
+            'post_type' => $type,
+            'post_status' => 'any',
+            'meta_key' => '_uap50_source_url',
+            'meta_value' => $source,
+            'fields' => 'ids',
+            'numberposts' => 1
+        ));
+        if ($existing) return array('duplicate' => true, 'id' => (int) $existing[0]);
+        $title = sanitize_text_field(isset($item['title']) ? $item['title'] : 'Без назви');
+        $post_date = current_time('mysql');
+        if (!empty($item['published_at']) && strtotime($item['published_at'])) $post_date = wp_date('Y-m-d H:i:s', strtotime($item['published_at']));
+        $post_id = wp_insert_post(array(
+            'post_type' => $type,
+            'post_status' => $status,
+            'post_title' => $title,
+            'post_content' => wp_kses_post(isset($item['description']) ? $item['description'] : ''),
+            'post_excerpt' => wp_kses_post(isset($item['short_description']) ? $item['short_description'] : ''),
+            'post_date' => $post_date,
+            'post_date_gmt' => get_gmt_from_date($post_date),
+            'meta_input' => array(
+                '_uap50_source_url' => $source,
+                '_uap50_source_attributes' => wp_json_encode(isset($item['attributes']) ? $item['attributes'] : array(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                '_uap50_source_price' => sanitize_text_field(isset($item['price']) ? $item['price'] : '')
+            )
+        ), true);
+        if (is_wp_error($post_id) || !$post_id) return is_wp_error($post_id) ? $post_id : new WP_Error('uap50_insert', 'WordPress не створив матеріал.');
+        if (!empty($item['categories']) && is_object_in_taxonomy($type, 'category')) {
+            $term_ids = array();
+            foreach ((array) $item['categories'] as $name) {
+                $name = sanitize_text_field($name);
+                if ($name === '') continue;
+                $term = term_exists($name, 'category');
+                if (!$term) $term = wp_insert_term($name, 'category');
+                if (!is_wp_error($term) && $term) $term_ids[] = (int) (is_array($term) ? $term['term_id'] : $term);
+            }
+            if ($term_ids) wp_set_post_categories($post_id, array_values(array_unique($term_ids)), false);
+        }
+        if (!empty($item['tags']) && is_object_in_taxonomy($type, 'post_tag')) wp_set_post_tags($post_id, array_map('sanitize_text_field', (array) $item['tags']), false);
+        $image_ids = array();
+        foreach (array_slice((array) (isset($item['images']) ? $item['images'] : array()), 0, 15) as $image_url) {
+            if (!UAP50_Data::is_safe_remote_url($image_url)) continue;
+            require_once ABSPATH . 'wp-admin/includes/media.php';
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+            require_once ABSPATH . 'wp-admin/includes/image.php';
+            $attachment = media_sideload_image(esc_url_raw($image_url), $post_id, null, 'id');
+            if (!is_wp_error($attachment) && $attachment) $image_ids[] = (int) $attachment;
+        }
+        if ($image_ids) set_post_thumbnail($post_id, array_shift($image_ids));
+        return array('id' => (int) $post_id, 'title' => $title, 'images' => count($image_ids) + (empty($item['images']) ? 0 : 1), 'variations' => 0);
     }
 
     public function publish_advanced() {
