@@ -187,6 +187,19 @@ final class UAP50_Data {
         if (!$published_at && !empty($structured['datePublished'])) $published_at = self::text($structured['datePublished']);
         $price = $get('price', array('//*[@itemprop="price"]/@content','//*[@itemprop="price"]','//meta[@property="product:price:amount"]/@content','//*[contains(translate(@class,"PRICE","price"),"price")]'));
         $offers = isset($structured['offers']) ? $structured['offers'] : array();
+        $primary_offer = isset($offers[0]) ? $offers[0] : $offers;
+        $price_currency = is_array($primary_offer) && !empty($primary_offer['priceCurrency']) ? sanitize_text_field($primary_offer['priceCurrency']) : '';
+        $availability_raw = $get('availability', array('//*[@itemprop="availability"]/@href','//*[@itemprop="availability"]/@content','//link[@itemprop="availability"]/@href'));
+        if (!$availability_raw && is_array($primary_offer) && !empty($primary_offer['availability'])) $availability_raw = self::text($primary_offer['availability']);
+        $availability = '';
+        if (stripos($availability_raw, 'InStock') !== false || stripos($availability_raw, 'LimitedAvailability') !== false) $availability = 'instock';
+        elseif (stripos($availability_raw, 'OutOfStock') !== false || stripos($availability_raw, 'SoldOut') !== false) $availability = 'outofstock';
+        $stock_raw = $get('stock_quantity', array('//*[@itemprop="inventoryLevel"]/@content','//*[@itemprop="inventoryLevel"]','//*[@itemprop="quantity"]/@content'));
+        if ($stock_raw === '' && is_array($primary_offer) && isset($primary_offer['inventoryLevel'])) {
+            $stock_value = $primary_offer['inventoryLevel'];
+            $stock_raw = is_array($stock_value) ? (isset($stock_value['value']) ? $stock_value['value'] : '') : $stock_value;
+        }
+        $stock_quantity = is_numeric($stock_raw) ? max(0, (int) $stock_raw) : '';
         if (!$price && $offers) {
             $offer = isset($offers[0]) ? $offers[0] : $offers;
             if (is_array($offer) && isset($offer['price'])) $price = self::text($offer['price'] . (!empty($offer['priceCurrency']) ? ' ' . $offer['priceCurrency'] : ''));
@@ -323,7 +336,7 @@ final class UAP50_Data {
         }
         return array(
             'id'=>wp_generate_uuid4(), 'source_url'=>esc_url_raw($source), 'title'=>sanitize_text_field($title),
-            'description'=>wp_kses_post($description), 'short_description'=>wp_kses_post($short_description), 'published_at'=>sanitize_text_field($published_at), 'price'=>sanitize_text_field($price),
+            'description'=>wp_kses_post($description), 'short_description'=>wp_kses_post($short_description), 'published_at'=>sanitize_text_field($published_at), 'price'=>sanitize_text_field($price), 'price_currency'=>$price_currency, 'availability'=>$availability, 'stock_quantity'=>$stock_quantity,
             'images'=>array_values(array_unique($images)), 'attributes'=>$attrs, 'variations'=>$variants,
             'categories'=>$categories, 'tags'=>$tags, 'links'=>$links,
             'content_type'=>!empty($structured['@type']) ? sanitize_key(is_array($structured['@type']) ? reset($structured['@type']) : $structured['@type']) : 'page'
@@ -415,6 +428,8 @@ final class UAP50_Data {
         if (!empty($item['published_at']) && strtotime($item['published_at'])) $product->set_date_created(gmdate('Y-m-d H:i:s', strtotime($item['published_at'])));
         $price = self::price(isset($item['price']) ? $item['price'] : '');
         if (!$is_variable && $price !== '') $product->set_regular_price($price);
+        if (isset($item['availability']) && in_array($item['availability'], array('instock', 'outofstock'), true)) $product->set_stock_status($item['availability']);
+        if (isset($item['stock_quantity']) && $item['stock_quantity'] !== '' && is_numeric($item['stock_quantity'])) { $product->set_manage_stock(true); $product->set_stock_quantity(max(0, (int) $item['stock_quantity'])); }
         $product->update_meta_data('_uap50_source_url', $source);
         $variation_attribute_keys = array();
         foreach ($variations as $variant_row) if (!empty($variant_row['attributes']) && is_array($variant_row['attributes'])) foreach (array_keys($variant_row['attributes']) as $variant_key) $variation_attribute_keys[] = sanitize_title($variant_key);
