@@ -285,10 +285,17 @@ private static function css_xpath($selector) {
                 if (count($images) >= 20) break;
             }
         }
-        if (!empty($selectors['image'])) {
-            $image_xpath = self::css_xpath($selectors['image']);
-            if ($image_xpath) foreach (@$xp->query($image_xpath) as $node) $add_image(self::image_from_node($node, $url));
+        $selected_images = array();
+        foreach (array('image', 'gallery') as $image_field) {
+            if (empty($selectors[$image_field])) continue;
+            $image_xpath = self::css_xpath($selectors[$image_field]);
+            if (!$image_xpath) continue;
+            foreach (@$xp->query($image_xpath) as $node) {
+                $selected_image = self::image_from_node($node, $url);
+                if ($selected_image && !in_array($selected_image, $selected_images, true)) $selected_images[] = $selected_image;
+            }
         }
+        if ($selected_images) $images = array_values(array_unique(array_merge($selected_images, $images)));
         $attrs = array();
         if (!empty($structured['sku'])) self::add_value($attrs, 'sku', $structured['sku']);
         if (!empty($structured['mpn'])) self::add_value($attrs, 'mpn', $structured['mpn']);
@@ -376,6 +383,14 @@ private static function css_xpath($selector) {
             $v = self::text($n instanceof DOMAttr ? $n->value : $n->textContent);
             if ($v && !in_array($v, $categories, true)) $categories[] = sanitize_text_field($v);
             if (count($categories) >= 20) break;
+        }
+        if (!empty($selectors['category'])) {
+            $category_xpath = self::css_xpath($selectors['category']);
+            if ($category_xpath) foreach (@$xp->query($category_xpath) as $category_node) {
+                $value = self::text($category_node instanceof DOMAttr ? $category_node->value : $category_node->textContent);
+                if ($value && !in_array($value, $categories, true)) $categories[] = sanitize_text_field($value);
+                if (count($categories) >= 40) break;
+            }
         }
         $tags = array();
         foreach ($xp->query('//*[@rel="tag"] | //meta[@property="article:tag"]/@content') as $n) {
