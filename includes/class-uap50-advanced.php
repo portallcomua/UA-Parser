@@ -954,8 +954,8 @@ UAP50JS;
                 $categories=implode(', ',(array)(isset($item['categories'])?$item['categories']:array()));
                 $tags=implode(', ',(array)(isset($item['tags'])?$item['tags']:array()));
                 $base=array(count($variations)?'variable':'simple',$parent_sku,isset($item['title'])?$item['title']:'',0,
-                    isset($item['short_description'])?wp_strip_all_tags($item['short_description']):'',
-                    isset($item['description'])?wp_strip_all_tags($item['description']):'',
+                    isset($item['short_description'])?wp_kses_post($item['short_description']):'',
+                    isset($item['description'])?wp_kses_post($item['description']):'',
                     count($variations)?'':$this->csv_price(isset($item['price'])?$item['price']:''),
                     $categories,$tags,$images,'');
                 foreach ($attribute_names as $name) { $values=isset($attrs[$name])?(array)$attrs[$name]:array(); $base[]=$name; $base[]=implode(', ',$values); $base[]=1; $base[]=0; $base[]=isset($values[0])?$values[0]:''; }
@@ -977,10 +977,10 @@ UAP50JS;
         }
 
         $maps=array(
-            'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','currency'=>'price_currency','image'=>'images','sku'=>'sku','categories'=>'categories','tags'=>'tags','quantity'=>'stock_quantity','availability'=>'availability','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
-            'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','product_currency'=>'price_currency','file_url'=>'images','categories'=>'categories','tags'=>'tags','product_in_stock'=>'stock_quantity','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
-            'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','currency'=>'price_currency','image'=>'images','product_ean'=>'sku','categories'=>'categories','tags'=>'tags','qty'=>'stock_quantity','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
-            'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_excerpt'=>'short_description','post_status'=>'status','post_type'=>'type','post_date'=>'date','featured_image'=>'images','categories'=>'categories','tags'=>'tags','custom_fields'=>'attributes','source_url'=>'source_url')
+            'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','currency'=>'price_currency','image'=>'images','sku'=>'sku','categories'=>'categories','tags'=>'tags','quantity'=>'stock_quantity','availability'=>'availability','attributes'=>'attributes_text','options'=>'variations_text','source_url'=>'source_url'),
+            'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','product_currency'=>'price_currency','file_url'=>'images','categories'=>'categories','tags'=>'tags','product_in_stock'=>'stock_quantity','custom_fields'=>'attributes_text','variant_options'=>'variations_text','source_url'=>'source_url'),
+            'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','currency'=>'price_currency','image'=>'images','product_ean'=>'sku','categories'=>'categories','tags'=>'tags','qty'=>'stock_quantity','attributes'=>'attributes_text','variations'=>'variations_text','source_url'=>'source_url'),
+            'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_excerpt'=>'short_description','post_status'=>'status','post_type'=>'type','post_date'=>'date','featured_image'=>'images','gallery_images'=>'images_gallery','categories'=>'categories','tags'=>'tags','custom_fields'=>'attributes','source_url'=>'source_url')
         );
         nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-'.$profile.'.csv');
         $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,array_keys($maps[$profile]),$delimiter);
@@ -989,12 +989,29 @@ UAP50JS;
             foreach ($maps[$profile] as $field) {
                 $value='';
                 if ($field==='sku') { $sku=isset($item['attributes']['sku'])?$item['attributes']['sku']:''; $value=is_array($sku)?implode('|',$sku):$sku; }
-                elseif ($field==='attributes'||$field==='variations') $value=wp_json_encode(isset($item[$field])?$item[$field]:array(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+                elseif ($field==='attributes_text') {
+                    $parts = array();
+                    foreach ((array)(isset($item['attributes'])?$item['attributes']:array()) as $name=>$values) $parts[] = sanitize_text_field($name) . '=' . implode('|', array_map('sanitize_text_field', (array)$values));
+                    $value = implode('; ', $parts);
+                }
+                elseif ($field==='variations_text') {
+                    $parts = array();
+                    foreach ((array)(isset($item['variations'])?$item['variations']:array()) as $variant) {
+                        if (!is_array($variant)) continue;
+                        $variant_parts = array();
+                        if (!empty($variant['sku'])) $variant_parts[] = 'SKU=' . sanitize_text_field($variant['sku']);
+                        if (isset($variant['price']) && $variant['price'] !== '') $variant_parts[] = 'price=' . sanitize_text_field($variant['price']);
+                        foreach ((array)(isset($variant['attributes'])?$variant['attributes']:array()) as $name=>$value_part) $variant_parts[] = sanitize_text_field($name) . '=' . implode('|', array_map('sanitize_text_field', (array)$value_part));
+                        $parts[] = implode(', ', $variant_parts);
+                    }
+                    $value = implode(' || ', $parts);
+                }
+                elseif ($field==='images_gallery') $value = implode('|', array_slice((array)(isset($item['images'])?$item['images']:array()), 1));
                 elseif ($field==='categories') $value=implode('|',(array)(isset($item['categories'])?$item['categories']:array()));
                 elseif ($field==='tags') $value=implode('|',(array)(isset($item['tags'])?$item['tags']:array()));
                 elseif ($field==='images') { $image_values=(array)(isset($item['images'])?$item['images']:array()); $value=$profile==='wordpress' ? (isset($image_values[0])?$image_values[0]:'') : implode('|',$image_values); }
-                elseif ($field==='description') $value=wp_strip_all_tags(isset($item['description'])?$item['description']:'');
-                elseif ($field==='short_description') $value=wp_strip_all_tags(isset($item['short_description'])?$item['short_description']:'');
+                elseif ($field==='description') $value=wp_kses_post(isset($item['description'])?$item['description']:'');
+                elseif ($field==='short_description') $value=wp_kses_post(isset($item['short_description'])?$item['short_description']:'');
                 elseif ($field==='price') $value=$this->csv_price(isset($item['price'])?$item['price']:'');
                 elseif ($field==='date') $value=isset($item['published_at'])?$item['published_at']:'';
                 elseif ($field==='type') $value=$profile==='wordpress' ? (!empty($item['content_type']) && $item['content_type']==='page' ? 'page' : 'post') : (!empty($item['variations'])?'variable':'simple');
