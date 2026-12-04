@@ -111,6 +111,12 @@ final class UA_Parser_50 {
             $translations = array(
                 'Збір даних з публічної сторінки та публікація результатів на цьому WordPress-сайті.' => 'Collect data from a public page and publish results on this WordPress site.',
                 'URL сайту або сторінки' => 'Source website or page URL',
+                'Посилання на сторінку-зразок' => 'Sample page URL',
+                'Головний домен' => 'Main domain',
+                "Конкретна категорія (необов'язково)" => 'Specific category (optional)',
+                'Знайти категорії' => 'Discover categories',
+                'Вибрати всі' => 'Select all',
+                'Додати sitemap для повного обходу сайту' => 'Include sitemap for a full-site crawl',
                 'Аналізувати' => 'Analyze',
                 'Зібрати сторінку' => 'Collect page',
                 'Зібрати пов’язані сторінки' => 'Collect related pages',
