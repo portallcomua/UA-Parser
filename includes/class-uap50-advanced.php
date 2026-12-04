@@ -35,6 +35,11 @@ final class UAP50_Advanced {
     private function auth() {
         if (!current_user_can('manage_options')) wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
         check_ajax_referer(self::NONCE, 'nonce');
+        if (!class_exists('UAP50_PayBox') || !UAP50_PayBox::is_pro()) {
+            wp_send_json_error(array('message' => strpos(strtolower((string) determine_locale()), 'uk') === 0
+                ? 'Ця можливість доступна у PRO. Активуйте PRO через UA Project Manager → Pay Box.'
+                : 'This feature is available in PRO. Activate PRO via UA Project Manager → Pay Box.'), 402);
+        }
     }
 
     private function valid_url($url) {
