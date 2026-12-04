@@ -140,6 +140,7 @@ final class UA_Parser_50 {
             $html = strtr($html, $translations);
         }
         echo $html;
+        echo '<div class="uap50-footer" style="text-align:center;padding:18px 0;color:#687386"><a href="https://uaserver.pp.ua/" target="_blank" rel="noopener noreferrer">UAServer</a> — ' . esc_html(strpos(get_locale(), 'uk') === 0 ? 'Інструменти для WordPress та автоматизації сайтів' : 'Tools for WordPress and website automation') . '</div>';
     }
 
     private function auth() {
