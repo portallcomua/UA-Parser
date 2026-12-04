@@ -213,7 +213,7 @@ final class UAP50_Advanced {
             if ($nested) continue;
             $q = new DOMXPath($dom);
             $titleParts = !empty($selectors['title']) ? preg_split('/\s+/', trim($selectors['title'])) : array();
-            $customTitle = $titleParts ? '.' . $this->css_to_xpath(end($titleParts)) : '';
+            $customTitle = !empty($selectors['title']) ? '.' . $this->css_to_xpath($selectors['title']) : '';
             $titleNode = $customTitle !== '.' ? $q->query($customTitle, $card)->item(0) : null;
             if (!$titleNode) $titleNode = $q->query('.//*[@itemprop="name"] | .//h1 | .//h2 | .//h3 | .//a[contains(@class,"product")]', $card)->item(0);
             $title = $titleNode ? trim(preg_replace('/\s+/u', ' ', $titleNode->textContent)) : '';
@@ -227,13 +227,13 @@ final class UAP50_Advanced {
             $page_host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
             if (!$source_host || !$page_host || $source_host !== $page_host) continue;
             $priceParts = !empty($selectors['price']) ? preg_split('/\s+/', trim($selectors['price'])) : array();
-            $customPrice = $priceParts ? '.' . $this->css_to_xpath(end($priceParts)) : '';
+            $customPrice = !empty($selectors['price']) ? '.' . $this->css_to_xpath($selectors['price']) : '';
             $priceNode = $customPrice !== '.' ? $q->query($customPrice, $card)->item(0) : null;
             if (!$priceNode) $priceNode = $q->query('.//*[@itemprop="price"] | .//*[contains(translate(@class,"PRICE","price"),"price")]', $card)->item(0);
             $price = '';
             if ($priceNode) $price = $priceNode->getAttribute('content') ?: trim($priceNode->textContent);
             $descriptionParts = !empty($selectors['description']) ? preg_split('/\s+/', trim($selectors['description'])) : array();
-            $customDescription = $descriptionParts ? '.' . $this->css_to_xpath(end($descriptionParts)) : '';
+            $customDescription = !empty($selectors['description']) ? '.' . $this->css_to_xpath($selectors['description']) : '';
             $descNode = $customDescription !== '.' ? $q->query($customDescription, $card)->item(0) : null;
             if (!$descNode) $descNode = $q->query('.//*[@itemprop="description"] | .//p', $card)->item(0);
             $description = $descNode ? trim(preg_replace('/\s+/u', ' ', $descNode->textContent)) : '';
@@ -248,7 +248,7 @@ final class UAP50_Advanced {
             $stock_quantity = $stock_node && is_numeric($stock_node->nodeValue ?: $stock_node->textContent) ? max(0, (int) ($stock_node->nodeValue ?: $stock_node->textContent)) : '';
             $images = array();
             $imageParts = !empty($selectors['image']) ? preg_split('/\s+/', trim($selectors['image'])) : array();
-            $customImage = $imageParts ? '.' . $this->css_to_xpath(end($imageParts)) : '';
+            $customImage = !empty($selectors['image']) ? '.' . $this->css_to_xpath($selectors['image']) : '';
             $imageNodes = $customImage !== '.' ? $q->query($customImage, $card) : $q->query('.//img[@src or @data-src or @data-lazy-src or @data-original]', $card);
             foreach ($imageNodes as $img) {
                 $raw = $img->getAttribute('data-src') ?: $img->getAttribute('data-lazy-src') ?: $img->getAttribute('data-original') ?: $img->getAttribute('src');
@@ -270,8 +270,7 @@ final class UAP50_Advanced {
             // matching node on the listing page.
             foreach (array('brand', 'sku', 'color', 'size', 'material', 'attribute') as $field) {
                 if (empty($selectors[$field])) continue;
-                $selector_parts = preg_split('/\\s+/', trim($selectors[$field]));
-                $selector_xpath = $selector_parts ? $this->css_to_xpath(end($selector_parts)) : '';
+                $selector_xpath = '.' . $this->css_to_xpath($selectors[$field]);
                 if (!$selector_xpath) continue;
                 $selected_node = $q->query('.' . $selector_xpath, $card)->item(0);
                 if (!$selected_node) continue;
@@ -367,6 +366,12 @@ private function css_to_xpath($css) {
         $parsed=$this->dom($html); if (!$parsed) wp_send_json_error(array('message'=>'HTML не розібрано.'),400);
         list($dom,$xp)=$parsed;
         foreach ($xp->query('//script | //iframe | //object | //embed | //form') as $node) $node->parentNode->removeChild($node);
+        foreach ($xp->query('//img[@data-src or @data-lazy-src or @data-original or @data-large_image]') as $lazy_image) {
+            if (!$lazy_image->getAttribute('src')) {
+                $lazy_src = $lazy_image->getAttribute('data-src') ?: $lazy_image->getAttribute('data-lazy-src') ?: $lazy_image->getAttribute('data-original') ?: $lazy_image->getAttribute('data-large_image');
+                if ($lazy_src) $lazy_image->setAttribute('src', $lazy_src);
+            }
+        }
         foreach ($xp->query('//*') as $node) {
             if (!$node->hasAttributes()) continue;
             $remove=array(); foreach ($node->attributes as $a) if (stripos($a->name,'on')===0 || $a->name==='srcdoc') $remove[]=$a->name;
