@@ -140,11 +140,16 @@ jQuery(function ($) {
         });
     });
 
+    $('#uap50-delimiter-mode').on('change', function () {
+        var custom = $(this).val() === 'custom';
+        $('#uap50-delimiter').toggle(custom).val(custom ? '' : $(this).val());
+    });
+    $('#uap50-delimiter').hide();
     $('#uap50-export').on('click', function () {
         var form = $('<form method="post"></form>').attr('action', UAP50.export);
         form.append($('<input type="hidden" name="action">').val('uap50_export'));
         form.append($('<input type="hidden" name="_wpnonce">').val(UAP50.exportNonce));
-        form.append($('<input type="hidden" name="delimiter">').val($('#uap50-delimiter').val() || ';'));
+        form.append($('<input type="hidden" name="delimiter">').val($('#uap50-delimiter-mode').val() === 'custom' ? ($('#uap50-delimiter').val() || ';') : ($('#uap50-delimiter-mode').val() || ';')));
         form.append($('<input type="hidden" name="selected_json">').val(JSON.stringify($('.uap50-select:checked').map(function(){ return this.value; }).get())));
         $('body').append(form);
         form.trigger('submit');
