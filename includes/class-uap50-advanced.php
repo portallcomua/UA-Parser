@@ -396,8 +396,8 @@ private function css_to_xpath($css) {
    var part=node.tagName.toLowerCase();
    if(node.id){part+='#'+node.id;parts.unshift(part);break;}
    if(typeof node.className==='string'){
-    var classes=node.className.trim().split(/\s+/).filter(function(c){return /^[a-zA-Z_][\w-]*$/.test(c)&&!/^js-|^is-|^active$/.test(c);}).slice(0,2);
-    if(classes.length)part+='.'+classes.join('.');
+    var classes=node.className.trim().split(/\s+/).filter(function(c){return /^[a-zA-Z_][\w:-]*$/.test(c)&&!/^js-|^is-|^active$/.test(c);}).slice(0,2);
+    if(classes.length)part+='.'+classes.map(function(c){return c.replace(/:/g,'\\\\:');}).join('.');
    }
    parts.unshift(part);
    var selector=parts.join(' ');
