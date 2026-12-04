@@ -36,23 +36,45 @@ final class UAP50_Data {
         }
     }
 
-    private static function css_xpath($selector) {
-        $selector = trim((string)$selector);
-        if ($selector === '' || strpos($selector, ',') !== false || strpos($selector, ':') !== false) return '';
-        $parts = preg_split('/\s+/', $selector);
-        $path = '';
-        foreach ($parts as $part) {
-            if (!preg_match('/^([a-zA-Z][\w-]*)?(?:#([\w-]+))?((?:\.[\w-]+)*)$/', $part, $m)) return '';
-            $step = '//' . (!empty($m[1]) ? $m[1] : '*');
-            if (!empty($m[2])) $step .= '[@id="' . esc_attr($m[2]) . '"]';
-            if (!empty($m[3])) {
-                preg_match_all('/\.([\w-]+)/', $m[3], $classes);
-                foreach ($classes[1] as $class) $step .= '[contains(concat(" ",normalize-space(@class)," ")," ' . esc_attr($class) . ' ")]';
+private static function css_xpath($selector) {
+        if (is_array($selector)) { $paths = array(); foreach ($selector as $one) { $path = self::css_xpath($one); if ($path) $paths[] = $path; } return $paths ? implode(' | ', array_unique($paths)) : ''; }
+        $selector = trim((string) $selector); if ($selector === '' || strlen($selector) > 1000) return '';
+        $groups = preg_split('/,(?![^\[]*\])/', $selector); $group_paths = array();
+        foreach ($groups as $group) {
+            preg_match_all('/([^\s>+~]+)|([>+~])/', trim($group), $tokens, PREG_SET_ORDER); if (!$tokens) return '';
+            $path = ''; $axis = 'descendant';
+            foreach ($tokens as $token) {
+                if (!empty($token[2])) { $axis = $token[2] === '>' ? 'child' : 'sibling'; continue; }
+                $part = $token[1]; $tag = '*'; $conditions = array();
+                if (preg_match('/^([a-zA-Z][a-zA-Z0-9_-]*)/', $part, $m)) { $tag = $m[1]; $part = substr($part, strlen($m[1])); }
+                if (preg_match_all('/#((?:\\\\.|[a-zA-Z0-9_-])+)/', $part, $ids)) foreach ($ids[1] as $id) $conditions[] = '@id="' . esc_attr(str_replace('\\:', ':', $id)) . '"';
+                if (preg_match_all('/\.((?:\\\\.|[a-zA-Z0-9_-])+)/', $part, $classes)) foreach ($classes[1] as $class) { $class = str_replace('\\:', ':', $class); $conditions[] = 'contains(concat(" ",normalize-space(@class)," ")," ' . esc_attr($class) . ' ")'; }
+                if (preg_match_all('/\[([a-zA-Z_:][a-zA-Z0-9_:-]*)(?:\s*(\*=|\^=|\$=|~=|\|=|=)\s*["\']?([^"\'\]]*)["\']?)?\]/', $part, $attrs, PREG_SET_ORDER)) foreach ($attrs as $attr) {
+                    $name = $attr[1]; if (empty($attr[2])) $conditions[] = '@' . $name;
+                    else { $value = esc_attr($attr[3]); $op = $attr[2];
+                        if ($op === '=') $conditions[] = '@' . $name . '="' . $value . '"';
+                        elseif ($op === '*=') $conditions[] = 'contains(@' . $name . ',"' . $value . '")';
+                        elseif ($op === '^=') $conditions[] = 'starts-with(@' . $name . ',"' . $value . '")';
+                        elseif ($op === '$=') $conditions[] = 'substring(@' . $name . ', string-length(@' . $name . ') - ' . max(0, strlen($value)-1) . ')="' . $value . '"';
+                        elseif ($op === '~=') $conditions[] = 'contains(concat(" ",normalize-space(@' . $name . ')," ")," ' . $value . ' ")';
+                        elseif ($op === '|=') $conditions[] = '(@' . $name . '="' . $value . '" or starts-with(@' . $name . ',"' . $value . '-"))';
+                    }
+                }
+                if (strpos($part, ':first-child') !== false) $conditions[] = 'not(preceding-sibling::*)';
+                if (strpos($part, ':last-child') !== false) $conditions[] = 'not(following-sibling::*)';
+                if (strpos($part, ':empty') !== false) $conditions[] = 'not(node())';
+                $predicate = $conditions ? '[' . implode(' and ', $conditions) . ']' : '';
+                if ($path === '') $path = '//' . $tag . $predicate;
+                elseif ($axis === 'child') $path .= '/' . $tag . $predicate;
+                elseif ($axis === 'sibling') $path .= '/following-sibling::' . $tag . $predicate;
+                else $path .= '//' . $tag . $predicate;
+                $axis = 'descendant';
             }
-            $path .= $step;
+            if ($path) $group_paths[] = '(' . $path . ')';
         }
-        return $path;
+        return $group_paths ? implode(' | ', $group_paths) : '';
     }
+
 
     private static function json_nodes($value, &$out) {
         if (!is_array($value)) return;
