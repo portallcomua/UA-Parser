@@ -116,75 +116,7 @@ final class UAP50_Advanced {
 
     private function extract_item($html, $url, $selectors = array()) {
         return UAP50_Data::extract($html, $url, $selectors);
-        $parsed = $this->dom($html); if (!$parsed) return new WP_Error('html','HTML не розібрано.');
-        list($dom,$xp) = $parsed;
-        $pick = function($selector, $fallback) use ($dom,$xp) {
-            if ($selector && preg_match('/^[a-zA-Z0-9_#\.\[\]="\'\- >:+~*]+$/', $selector)) {
-                $xpath = $this->css_to_xpath($selector);
-                if ($xpath) { $n=$xp->query($xpath)->item(0); if ($n) return trim(preg_replace('/\s+/u',' ',($n instanceof DOMAttr)?$n->value:$n->textContent)); }
-            }
-            $n=$xp->query($fallback)->item(0); return $n ? trim(preg_replace('/\s+/u',' ',($n instanceof DOMAttr)?$n->value:$n->textContent)) : '';
-        };
-        $title = $pick(isset($selectors['title'])?$selectors['title']:'', '//h1 | //meta[@property="og:title"]/@content | //title');
-        $description = $pick(isset($selectors['description'])?$selectors['description']:'', '//meta[@name="description"]/@content | //article | //main');
-        $price = $pick(isset($selectors['price'])?$selectors['price']:'', '//*[@itemprop="price"] | //*[contains(@class,"price") or contains(@class,"Price")]');
-
-        // Structured data is more reliable than guessing from visual CSS classes.
-        $attrs = array();
-        $structured = array();
-        foreach ($xp->query('//script[@type="application/ld+json"]') as $jsonNode) {
-            $decoded = json_decode(trim($jsonNode->textContent), true);
-            if (is_array($decoded)) {
-                $stack = array($decoded);
-                while ($stack) {
-                    $candidate = array_pop($stack);
-                    if (!is_array($candidate)) continue;
-                    if (isset($candidate['@graph']) && is_array($candidate['@graph'])) foreach ($candidate['@graph'] as $graphNode) $stack[] = $graphNode;
-                    $types = isset($candidate['@type']) ? (array) $candidate['@type'] : array();
-                    if (!$structured && array_intersect($types, array('Product','ProductGroup','Article','NewsArticle','BlogPosting','WebPage'))) $structured = $candidate;
-                    if (isset($candidate[0]) && is_array($candidate[0])) foreach ($candidate as $child) $stack[] = $child;
-                }
-            }
-        }
-        if (!$title && !empty($structured['name'])) $title = is_string($structured['name']) ? $structured['name'] : '';
-        if (!$title && !empty($structured['headline'])) $title = (string) $structured['headline'];
-        if (!$description && !empty($structured['description'])) $description = (string) $structured['description'];
-        if (!$price && !empty($structured['offers'])) {
-            $offers = isset($structured['offers'][0]) ? $structured['offers'][0] : $structured['offers'];
-            if (is_array($offers) && isset($offers['price'])) $price = (string) $offers['price'] . (!empty($offers['priceCurrency']) ? ' ' . $offers['priceCurrency'] : '');
-        }
-        if (!empty($structured['sku'])) $attrs['sku'] = sanitize_text_field((string) $structured['sku']);
-        if (!empty($structured['brand'])) $attrs['brand'] = sanitize_text_field(is_array($structured['brand']) ? (isset($structured['brand']['name']) ? $structured['brand']['name'] : '') : $structured['brand']);
-        $images = array();
-        if (!empty($structured['image'])) {
-            foreach ((array) $structured['image'] as $structuredImage) {
-                $imageUrl = is_array($structuredImage) ? (isset($structuredImage['url']) ? $structuredImage['url'] : (isset($structuredImage['contentUrl']) ? $structuredImage['contentUrl'] : '')) : $structuredImage;
-                $absoluteImage = $this->absolute($imageUrl, $url);
-                if ($absoluteImage) $images[] = $absoluteImage;
-            }
-        }
-        if (!empty($selectors['image'])) { $ix=$this->css_to_xpath($selectors['image']); if ($ix) foreach ($xp->query($ix) as $im) { $v=($im instanceof DOMElement)?($im->getAttribute('src')?:$im->getAttribute('data-src')):$im->nodeValue; $u=$this->absolute($v,$url); if ($u) $images[]=$u; } }
-        $queries = array('//meta[@property="og:image"]/@content','//meta[@name="twitter:image"]/@content','//img[@src]/@src','//img[@data-src]/@data-src','//img[@data-lazy-src]/@data-lazy-src','//img[@data-original]/@data-original','//img[@srcset]/@srcset','//a[contains(@class,"gallery")]/@href');
-        foreach ($queries as $q) foreach ($xp->query($q) as $n) {
-            $rawImage = trim((string) $n->nodeValue); if (strpos($rawImage, ',') !== false && strpos($rawImage, ' ') !== false) $rawImage = trim(strtok($rawImage, ',')); if (strpos($rawImage, ' ') !== false) $rawImage = strtok($rawImage, ' '); $u=$this->absolute($rawImage,$url); if ($u && !in_array($u,$images,true)) $images[]=$u;
-            if (count($images)>=30) break 2;
-        }
-        foreach ($xp->query('//*[@itemprop="brand"] | //*[@itemprop="sku"] | //*[@itemprop="color"] | //*[@itemprop="size"] | //*[@itemprop="gtin13"]') as $n) {
-            $key = $n->getAttribute('itemprop'); $val = trim($n->getAttribute('content') ?: $n->textContent);
-            if ($key && $val) $attrs[$key] = sanitize_text_field($val);
-        }
-        foreach (array('brand','sku','color','attribute') as $field) {
-            if (!empty($selectors[$field])) { $sx=$this->css_to_xpath($selectors[$field]); if ($sx) { $sn=$xp->query($sx)->item(0); if ($sn) { $sv=($sn instanceof DOMAttr)?$sn->value:(($sn instanceof DOMElement && $sn->tagName==='img')?$sn->getAttribute('alt'):$sn->textContent); if (trim($sv)!=='') $attrs[$field]=sanitize_text_field(trim($sv)); } } }
-        }
-        $categories=array(); foreach ($xp->query('//*[@itemprop="category"] | //*[@itemprop="name" and ancestor::*[contains(@itemtype,"BreadcrumbList")]]') as $cn) { $cv=trim($cn->textContent); if ($cv && !in_array($cv,$categories,true)) $categories[]=sanitize_text_field($cv); if (count($categories)>=8) break; }
-        $tags=array(); foreach ($xp->query('//*[@rel="tag"] | //meta[@property="article:tag"]/@content') as $tn) { $tv=trim($tn instanceof DOMAttr ? $tn->value : $tn->textContent); if ($tv && !in_array($tv,$tags,true)) $tags[]=sanitize_text_field($tv); if (count($tags)>=20) break; }
-        $canonical=$xp->query('//link[@rel="canonical"]/@href')->item(0);
-        return array('id'=>wp_generate_uuid4(),'source_url'=>$canonical?$this->absolute($canonical->nodeValue,$url):$url,
-            'title'=>sanitize_text_field($title),'description'=>wp_kses_post($description),'price'=>sanitize_text_field($price),
-            'images'=>array_values(array_unique($images)),'attributes'=>$attrs,'categories'=>$categories,'tags'=>$tags,
-            'content_type'=>!empty($structured['@type']) ? sanitize_key(is_array($structured['@type']) ? reset($structured['@type']) : $structured['@type']) : 'page');
     }
-
 
     /**
      * Extract multiple repeated product/article cards from category and listing pages.
