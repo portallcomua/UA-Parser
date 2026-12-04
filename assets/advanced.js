@@ -15,6 +15,12 @@ function log(s){var b=$('#uap50-log');b.text('['+new Date().toLocaleTimeString()
 function req(action,data){data=data||{};data.action=action;data.nonce=UAP50.nonce;return $.post(UAP50.ajax,data);}
 function esc(v){return $('<div>').text(v==null?'':String(v)).html();}
 function tr(uk,en){return UAP50.language==='uk'?uk:en;}
+
+if(!UAP50.isPro){
+ $('#uap50-visual').html('<h2>'+tr('Візуальний конструктор — PRO','Visual selector — PRO')+'</h2><p>'+tr('Профілі, вибір полів, категорії та розширена черга доступні після активації UA Parser PRO через UA Project Manager → Pay Box. Базовий збір окремих сторінок залишається доступним.','Profiles, visual field selection, category discovery and advanced crawl are available after activating UA Parser PRO via UA Project Manager → Pay Box. Basic single-page collection remains available.')+'</p>');
+ $('#uap50-crawl,#uap50-resume-queue,#uap50-export-profile-btn').prop('disabled',true);
+ return;
+}
 $('#uap50-source-filter').on('change',function(){
  var selected=$(this).val()||'all';
  $('#uap50-results .uap50-item').each(function(){
@@ -35,6 +41,24 @@ function preview(){
  .always(function(){$('#uap50-preview').prop('disabled',false).text(tr('Оновити попередній перегляд','Refresh preview'));});
 }
 $('#uap50-preview').on('click',preview);
+
+$('#uap50-url').on('change blur',function(){var u=$(this).val().trim();if(!$('#uap50-domain').val()&&u){try{var p=new URL(u);$('#uap50-domain').val(p.origin);}catch(e){}}});
+$('#uap50-discover-categories').on('click',function(){
+ var url=$('#uap50-category-url').val().trim()||$('#uap50-domain').val().trim()||$('#uap50-url').val().trim();
+ if(!url){log(tr('Вкажіть домен або сторінку для пошуку категорій.','Enter a domain or page to discover categories.'));return;}
+ var button=$(this);button.prop('disabled',true).text(tr('Шукаю…','Discovering…'));
+ req('uap50_discover_categories',{url:url}).done(function(r){
+  if(!r.success){log(r.data.message||tr('Не вдалося знайти категорії.','Could not discover categories.'));return;}
+  var list=r.data.categories||[],html='<div class="uap50-category-head"><b>'+tr('Знайдені категорії','Discovered categories')+' ('+list.length+')</b> <label><input type="checkbox" id="uap50-category-all" checked> '+tr('Вибрати всі','Select all')+'</label></div>';
+  if(!list.length)html+='<p>'+tr('Категорії не визначено автоматично. Вкажіть конкретне посилання вручну.','No categories were detected automatically. Enter a category URL manually.')+'</p>';
+  list.forEach(function(c,i){html+='<label class="uap50-category-choice"><input type="checkbox" class="uap50-category-check" value="'+esc(c.url)+'" checked> <span>'+esc(c.label||c.url)+'</span><small>'+esc(c.url)+'</small></label>';});
+  $('#uap50-category-list').html(html).prop('hidden',false);
+  log(tr('Знайдено категорій: ','Categories found: ')+list.length+'. '+tr('Зніміть позначки з непотрібних розділів.','Uncheck sections you do not need.'));
+ }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка пошуку категорій.','Category discovery failed.'));})
+ .always(function(){button.prop('disabled',false).text(tr('Знайти категорії','Discover categories'));});
+});
+$('#uap50-category-list').on('change','#uap50-category-all',function(){$('.uap50-category-check').prop('checked',this.checked);});
+$('#uap50-category-list').on('change','.uap50-category-check',function(){var all=$('.uap50-category-check').length=== $('.uap50-category-check:checked').length;$('#uap50-category-all').prop('checked',all);});
 $('.uap50-field-chip').on('click',function(){activeKind=$(this).data('field');$('.uap50-field-chip').removeClass('button-primary');$(this).addClass('button-primary');});
 $('#uap50-select-mode').on('change',function(){if(frame[0]&&frame[0].contentWindow)frame[0].contentWindow.postMessage({uap50Mode:this.checked?'select':'scroll'},'*');});
 window.addEventListener('message',function(ev){
@@ -68,14 +92,16 @@ $('#uap50-profile-list').on('change',function(){var id=$(this).val();if(!id)retu
 function runQueue(resume){
  var url=$('#uap50-url').val().trim();if(!url){log(tr('Вкажіть адресу для черги.','Enter a URL for the crawl queue.'));return;}
  $('#uap50-crawl').prop('disabled',true);$('#uap50-bar').css('width','1%');$('#uap50-percent').text('0%');$('#uap50-status').text(tr('Запуск черги…','Starting queue…'));
- if(resume){step();}else{req('uap50_queue_start',{url:url,selectors:JSON.stringify(selectors),include_sitemap:$('#uap50-include-sitemap').is(':checked')?'1':'0'}).done(function(r){if(!r.success){log(r.data.message||tr('Чергу не запущено.','Could not start the queue.'));return;}step();}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка запуску черги.','Queue start failed.'));$('#uap50-crawl').prop('disabled',false);});}
+ if(resume){step();}else{var rootUrl=$('#uap50-domain').val().trim()||url;var selectedUrls=$('.uap50-category-check:checked').map(function(){return this.value;}).get();if(!selectedUrls.length&&$('#uap50-category-url').val().trim())selectedUrls=[$('#uap50-category-url').val().trim()];if(!selectedUrls.length)selectedUrls=[url];req('uap50_queue_start',{url:rootUrl,selected_urls:JSON.stringify(selectedUrls),selectors:JSON.stringify(selectors),include_sitemap:$('#uap50-include-sitemap').is(':checked')?'1':'0'}).done(function(r){if(!r.success){log(r.data.message||tr('Чергу не запущено.','Could not start the queue.'));return;}step();}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка запуску черги.','Queue start failed.'));$('#uap50-crawl').prop('disabled',false);});}
  function step(){
   req('uap50_queue_step',{batch:1}).done(function(r){
    if(!r.success){log(r.data.message||tr('Помилка черги.','Queue error.'));$('#uap50-crawl').prop('disabled',false);return;}
    var d=r.data, pct=d.done?100:Math.min(95,Math.round(d.scanned/(d.scanned+d.remaining+1)*100));
    currentItems=d.items||[];window.UAP50Collected=currentItems;$('#uap50-bar').css('width',pct+'%');$('#uap50-percent').text(pct+'%');$('#uap50-status').text(tr('Оброблено сторінок: ','Pages processed: ')+d.scanned+'; '+tr('у черзі: ','remaining: ')+d.remaining);
+   if(d.done){
    var cards='<p>'+tr('Знайдено матеріалів: ','Items found: ')+(d.items||[]).length+'</p><div class="uap50-grid">';(d.items||[]).forEach(function(it){cards+='<article class="uap50-item" data-item-id="'+esc(it.id)+'" data-content-type="'+esc(it.content_type||'page')+'"><label><input type="checkbox" class="uap50-advanced-select" checked value="'+esc(it.id)+'"> <b>'+esc(it.title||tr('Без назви','Untitled'))+'</b></label><small>'+tr('Тип: ','Type: ')+esc(it.content_type||'page')+'</small><small>'+esc(it.source_url)+'</small>';if(it.images&&it.images.length){cards+='<div class="uap50-gallery">';it.images.forEach(function(im){cards+='<img src="'+esc(im)+'" alt="" loading="lazy">';});cards+='</div><small>'+tr('Фото в галереї: ','Gallery images: ')+it.images.length+'</small>';}if(it.attributes){cards+='<dl class="uap50-attributes">';Object.keys(it.attributes).forEach(function(k){var vals=Array.isArray(it.attributes[k])?it.attributes[k]:[it.attributes[k]];cards+='<dt>'+esc(k)+'</dt><dd>'+esc(vals.join(' / '))+'</dd>';});cards+='</dl>';}if(it.variations&&it.variations.length)cards+='<small>'+tr('Варіантів товару: ','Product variations: ')+it.variations.length+'</small>';cards+='<details class="uap50-editor"><summary>'+tr('Редагувати матеріал і галерею','Edit item and gallery')+'</summary><label>'+tr('Назва','Title')+'<input class="uap50-edit-title" value="'+esc(it.title||'')+'"></label><label>'+tr('Опис','Description')+'<textarea class="uap50-edit-description">'+esc(it.description||'')+'</textarea></label><label>'+tr('Короткий опис','Short description')+'<textarea class="uap50-edit-short-description">'+esc(it.short_description||'')+'</textarea></label><label>'+tr('Категорії — через кому','Categories — comma-separated')+'<input class="uap50-edit-categories" value="'+esc((it.categories||[]).join(', '))+'"></label><label>'+tr('Мітки — через кому','Tags — comma-separated')+'<input class="uap50-edit-tags" value="'+esc((it.tags||[]).join(', '))+'"></label><label>'+tr('Ціна','Price')+'<input class="uap50-edit-price" value="'+esc(it.price||'')+'"></label><label>'+tr('Валюта ціни','Price currency')+'<input class="uap50-edit-currency" value="'+esc(it.price_currency||'')+'"></label><label>'+tr('Фото галереї — одне URL на рядок (перше фото — головне)','Gallery images — one URL per line (first image is featured)')+'<textarea class="uap50-edit-images">'+esc((it.images||[]).join('\n'))+'</textarea></label><label>'+tr('Атрибути — JSON','Attributes — JSON')+'<textarea class="uap50-edit-attributes">'+esc(JSON.stringify(it.attributes||{},null,2))+'</textarea></label><label>'+tr('Варіації — JSON','Variations — JSON')+'<textarea class="uap50-edit-variations">'+esc(JSON.stringify(it.variations||[],null,2))+'</textarea></label><button type="button" class="button uap50-save-item">'+tr('Зберегти зміни','Save changes')+'</button></details><p>'+esc((it.description||'').replace(/<[^>]*>/g,'').slice(0,180))+'</p></article>';});cards+='</div>';$('#uap50-results').html(cards);
  $('#uap50-source-filter').trigger('change');$('#uap50-publish,#uap50-export,#uap50-export-profile-btn').prop('disabled',!(d.items||[]).length);
+   } else { $('#uap50-results-count').text((d.items||[]).length); }
    if(d.done){$('#uap50-status').text(tr('Чергу завершено','Queue completed'));$('#uap50-crawl').prop('disabled',false);log(tr('Черга завершена. Сторінок: ','Queue completed. Pages: ')+d.scanned+'; нових матеріалів: '+d.added+'; помилок: '+d.errors+'.');(d.error_messages||[]).forEach(function(e){log(tr('Помилка: ','Error: ')+e);});}
    else window.setTimeout(step,150);
   }).fail(function(x){$('#uap50-crawl').prop('disabled',false);log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка кроку черги.','Queue step failed.'));});
@@ -130,12 +156,15 @@ var oldPublish=$('#uap50-publish').clone();$('#uap50-publish').off('click').on('
   step();
  }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:'Не вдалося запустити публікацію.');button.prop('disabled',false);progress(0,tr('Помилка запуску','Start failed'));});
 });
+$('#uap50-delimiter-mode').on('change',function(){$('#uap50-delimiter').toggle($(this).val()==='custom').val($(this).val()==='custom'?'':$(this).val());});
+$('#uap50-delimiter').hide();
 $('#uap50-export-profile-btn').on('click',function(){
  var form=$('<form method="post"></form>').attr('action',UAP50.ajax);
  form.append($('<input type="hidden" name="action">').val('uap50_export_profile'));
  form.append($('<input type="hidden" name="nonce">').val(UAP50.nonce));
  form.append($('<input type="hidden" name="profile">').val($('#uap50-export-profile').val()));
- form.append($('<input type="hidden" name="delimiter">').val($('#uap50-delimiter').val()||';'));
+ var mode=$('#uap50-delimiter-mode').val()||';';var delimiter=mode==='custom'?($('#uap50-delimiter').val()||';'):mode;
+ form.append($('<input type="hidden" name="delimiter">').val(delimiter));
  form.append($('<input type="hidden" name="selected_json">').val(JSON.stringify($('.uap50-advanced-select:checked, .uap50-select:checked').map(function(){return this.value;}).get())));
  $('body').append(form);form.trigger('submit');form.remove();
 });
