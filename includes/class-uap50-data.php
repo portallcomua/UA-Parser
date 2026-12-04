@@ -10,6 +10,13 @@ final class UAP50_Data {
         return trim(preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags((string) $value), ENT_QUOTES, 'UTF-8')));
     }
 
+    private static function inner_html($node) {
+        if (!$node instanceof DOMNode || !$node->ownerDocument) return '';
+        $html = '';
+        foreach ($node->childNodes as $child) $html .= $node->ownerDocument->saveHTML($child);
+        return wp_kses_post($html);
+    }
+
     private static function absolute($value, $base) {
         $value = trim((string) $value);
         if ($value === '' || preg_match('#^(data|javascript|mailto):#i', $value)) return '';
@@ -202,10 +209,27 @@ private static function css_xpath($selector) {
             }
             return '';
         };
+        $get_html = function($key, $queries) use ($xp, $selectors) {
+            if (!empty($selectors[$key])) {
+                $selector_xpath = self::css_xpath($selectors[$key]);
+                if ($selector_xpath) {
+                    $selected = @$xp->query($selector_xpath)->item(0);
+                    if ($selected instanceof DOMElement) return self::inner_html($selected);
+                    if ($selected instanceof DOMAttr) return esc_html($selected->value);
+                }
+            }
+            foreach ($queries as $query) {
+                $node = @$xp->query($query)->item(0);
+                if ($node instanceof DOMElement) return self::inner_html($node);
+                if ($node instanceof DOMAttr) return esc_html($node->value);
+            }
+            return '';
+        };
         $title = $get('title', array('//meta[@property="og:title"]/@content','//*[@itemprop="name"]','//h1','//meta[@name="twitter:title"]/@content','//title'));
         if (!$title) $title = self::text(isset($structured['name']) ? $structured['name'] : (isset($structured['headline']) ? $structured['headline'] : ''));
-        $description = $get('description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content','//*[@itemprop="description"]','//article','//main'));
-        if (!$description && !empty($structured['description'])) $description = self::text($structured['description']);
+        $description = $get_html('description', array('//*[@itemprop="description"]','//article','//main'));
+        if ($description === '') $description = $get('description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content'));
+        if ($description === '' && !empty($structured['description'])) $description = esc_html(self::text($structured['description']));
         $short_description = $get('short_description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content','//*[@itemprop="description"]'));
         if (!$short_description && $description) $short_description = function_exists('mb_substr') ? mb_substr($description, 0, 320) : substr($description, 0, 320);
         $published_at = $get('published_at', array('//meta[@property="article:published_time"]/@content','//meta[@name="date"]/@content','//time[@datetime]/@datetime','//time[@content]/@content'));
