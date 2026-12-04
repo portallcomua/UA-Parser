@@ -414,7 +414,10 @@ private function css_to_xpath($css) {
   }
   return {element:el,field:'description'};
  }
+ var selectionMode=true;
+ window.addEventListener('message',function(ev){if(ev.data&&ev.data.uap50Mode)selectionMode=ev.data.uap50Mode==='select';});
  document.addEventListener('click',function(ev){
+  if(!selectionMode)return;
   var target=ev.target;
   if(!target||!target.closest)return;
   var picked=classify(target.closest('img')||target);
