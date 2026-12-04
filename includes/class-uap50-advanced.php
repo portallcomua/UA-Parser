@@ -189,11 +189,18 @@ final class UAP50_Advanced {
             $customImage = $image_selectors ? $this->relative_xpath($this->css_to_xpath($image_selectors)) : '';
             $imageNodes = $customImage !== '' ? $q->query($customImage, $card) : $q->query('.//img[@src or @data-src or @data-lazy-src or @data-original]', $card);
             foreach ($imageNodes as $img) {
-                $raw = $img->getAttribute('data-src') ?: $img->getAttribute('data-lazy-src') ?: $img->getAttribute('data-original') ?: $img->getAttribute('src');
-                if (strpos($raw, ' ') !== false) $raw = strtok($raw, ' ');
-                $image = $this->absolute($raw, $url);
-                if ($image && !in_array($image, $images, true)) $images[] = $image;
-                if (count($images) >= 8) break;
+                $image_candidates = array();
+                if ($img instanceof DOMElement && !in_array(strtolower($img->tagName), array('img','source','a'), true)) {
+                    foreach ($img->getElementsByTagName('img') as $nested_img) $image_candidates[] = $nested_img;
+                } else $image_candidates[] = $img;
+                foreach ($image_candidates as $candidate_img) {
+                    $raw = $candidate_img->getAttribute('data-src') ?: $candidate_img->getAttribute('data-lazy-src') ?: $candidate_img->getAttribute('data-original') ?: $candidate_img->getAttribute('data-large_image') ?: $candidate_img->getAttribute('src') ?: $candidate_img->getAttribute('srcset');
+                    if (strpos($raw, ',') !== false) $raw = trim(explode(',', $raw)[0]);
+                    if (strpos($raw, ' ') !== false) $raw = strtok($raw, ' ');
+                    $image = $this->absolute($raw, $url);
+                    if ($image && !in_array($image, $images, true)) $images[] = $image;
+                    if (count($images) >= 8) break 2;
+                }
             }
             $attrs = array();
             foreach ($q->query('.//*[@itemprop="sku" or @itemprop="brand" or @itemprop="color" or @itemprop="gtin13"]', $card) as $node) {
