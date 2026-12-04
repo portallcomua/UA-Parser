@@ -217,58 +217,7 @@ final class UA_Parser_50 {
     }
 
     private function extract($html, $url) {
-        $old = libxml_use_internal_errors(true);
-        $dom = new DOMDocument();
-        $ok = $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-        libxml_clear_errors();
-        libxml_use_internal_errors($old);
-        if (!$ok) return new WP_Error('uap_html', 'Не вдалося розібрати HTML.');
-        $xp = new DOMXPath($dom);
-
-        $titleNode = $xp->query('//h1')->item(0);
-        if (!$titleNode) $titleNode = $xp->query('//title')->item(0);
-        $title = $titleNode ? trim(preg_replace('/\s+/u', ' ', $titleNode->textContent)) : '';
-
-        $descNode = $xp->query('//meta[translate(@name,"DESCRIPTION","description")="description"]/@content')->item(0);
-        $description = $descNode ? trim($descNode->nodeValue) : '';
-        if (!$description) {
-            $main = $xp->query('//article | //main | //*[@role="main"]')->item(0);
-            if ($main) $description = trim(preg_replace('/\s+/u', ' ', $main->textContent));
-        }
-
-        $price = '';
-        foreach (array('//*[@itemprop="price"]/@content', '//*[@itemprop="price"]', '//*[contains(@class,"price") or contains(@class,"Price")]') as $query) {
-            $node = $xp->query($query)->item(0);
-            if ($node) {
-                $price = trim($node instanceof DOMAttr ? $node->value : $node->textContent);
-                if ($price !== '') break;
-            }
-        }
-
-        $images = array();
-        $links = array();
-        foreach ($xp->query('//a[@href]/@href') as $linkNode) {
-            $link = $this->absolute_url($linkNode->nodeValue, $url);
-            if ($link && wp_parse_url($link, PHP_URL_HOST) === wp_parse_url($url, PHP_URL_HOST) && !in_array($link, $links, true)) $links[] = esc_url_raw($link);
-            if (count($links) >= 40) break;
-        }
-        foreach ($xp->query('//meta[@property="og:image"]/@content | //img[@src]/@src') as $node) {
-            $src = $this->absolute_url($node->nodeValue, $url);
-            if ($src && !in_array($src, $images, true)) $images[] = esc_url_raw($src);
-            if (count($images) >= 10) break;
-        }
-
-        $canonical = $xp->query('//link[@rel="canonical"]/@href')->item(0);
-        $source = $canonical ? $this->absolute_url($canonical->nodeValue, $url) : $url;
-        return array(
-            'id' => wp_generate_uuid4(),
-            'source_url' => esc_url_raw($source),
-            'title' => sanitize_text_field($title),
-            'description' => wp_kses_post($description),
-            'price' => sanitize_text_field($price),
-            'images' => $images,
-            'links' => $links
-        );
+        return UAP50_Data::extract($html, $url);
     }
 
     public function scan() {
@@ -372,7 +321,8 @@ final class UA_Parser_50 {
         if (!$items) wp_send_json_error(array('message' => 'Немає зібраних даних.'), 400);
         $selected = isset($_POST['selected_json']) ? json_decode(wp_unslash($_POST['selected_json']), true) : (isset($_POST['selected']) ? (array) wp_unslash($_POST['selected']) : array());
         if (!is_array($selected) || !$selected) wp_send_json_error(array('message' => 'Оберіть хоча б один матеріал для публікації.'), 400);
-        if ($selected) $items = array_values(array_filter($items, function($item) use ($selected) { return in_array($item['id'], $selected, true); }));
+        $items = array_values(array_filter($items, function($item) use ($selected) { return !empty($item['id']) && in_array((string)$item['id'], array_map('strval', $selected), true); }));
+        if (!$items) wp_send_json_error(array('message' => 'Вибрані матеріали не знайдено.'), 400);
         $type = isset($_POST['post_type']) ? sanitize_key($_POST['post_type']) : 'post';
         $status = isset($_POST['post_status']) ? sanitize_key($_POST['post_status']) : 'draft';
         if (!in_array($type, array('post', 'page', 'product'), true)) wp_send_json_error(array('message' => 'Непідтримуваний тип.'), 400);
@@ -381,6 +331,7 @@ final class UA_Parser_50 {
 
         $created = array();
         $duplicates = 0;
+        $errors = array();
         foreach ($items as $item) {
             $source = isset($item['source_url']) ? esc_url_raw($item['source_url']) : '';
             $existing = get_posts(array(
@@ -396,32 +347,39 @@ final class UA_Parser_50 {
             $title = !empty($item['title']) ? sanitize_text_field($item['title']) : 'Матеріал без назви';
             $description = !empty($item['description']) ? wp_kses_post($item['description']) : '';
             if ($type === 'product') {
-                $product = new WC_Product_Simple();
-                $product->set_name($title);
-                $product->set_status($status);
-                $product->set_description($description);
-                $price = $this->price_value(isset($item['price']) ? $item['price'] : '');
-                if ($price !== '') $product->set_regular_price($price);
-                $product->update_meta_data('_uap50_source_url', $source);
-                $post_id = $product->save();
+                $result = UAP50_Data::publish_woocommerce($item, $status);
+                if (is_wp_error($result)) { $errors[] = array('title'=>$title,'message'=>$result->get_error_message()); continue; }
+                if (!empty($result['duplicate'])) { $duplicates++; continue; }
+                $post_id = isset($result['id']) ? (int)$result['id'] : 0;
             } else {
                 $post_id = wp_insert_post(array(
                     'post_type' => $type,
                     'post_status' => $status,
                     'post_title' => $title,
                     'post_content' => $description,
+                    'post_excerpt' => isset($item['short_description']) ? wp_kses_post($item['short_description']) : '',
                     'meta_input' => array('_uap50_source_url' => $source)
                 ), true);
-                if (is_wp_error($post_id)) continue;
-            }
-
-            if ($post_id && !empty($item['images'][0])) {
-                $attachment = $this->image_id($item['images'][0], $post_id);
-                if ($attachment) set_post_thumbnail($post_id, $attachment);
+                if (is_wp_error($post_id)) { $errors[] = array('title'=>$title,'message'=>$post_id->get_error_message()); continue; }
+                if ($post_id && taxonomy_exists('category') && !empty($item['categories'])) wp_set_object_terms($post_id, array_map('sanitize_text_field', (array)$item['categories']), 'category', false);
+                if ($post_id && taxonomy_exists('post_tag') && !empty($item['tags'])) wp_set_object_terms($post_id, array_map('sanitize_text_field', (array)$item['tags']), 'post_tag', false);
+                $gallery_ids = array();
+                foreach (array_slice(array_values(array_unique((array)(isset($item['images'])?$item['images']:array()))), 0, 30) as $image_url) {
+                    $attachment = $this->image_id($image_url, $post_id);
+                    if ($attachment) $gallery_ids[] = $attachment;
+                }
+                if ($gallery_ids) {
+                    set_post_thumbnail($post_id, array_shift($gallery_ids));
+                    if ($gallery_ids) {
+                        update_post_meta($post_id, '_uap50_gallery_ids', $gallery_ids);
+                        $content = get_post_field('post_content', $post_id);
+                        wp_update_post(array('ID'=>$post_id,'post_content'=>$content . "\n\n[gallery ids=\"" . implode(',', array_map('absint',$gallery_ids)) . "\"]"));
+                    }
+                }
             }
             if ($post_id) $created[] = array('id' => (int) $post_id, 'title' => $title);
         }
-        wp_send_json_success(array('created' => $created, 'count' => count($created), 'duplicates' => $duplicates));
+        wp_send_json_success(array('created' => $created, 'count' => count($created), 'duplicates' => $duplicates, 'errors' => $errors));
     }
 
     public function export() {
