@@ -30,7 +30,7 @@ final class UAP50_Advanced {
 
     public function assets($hook) {
         if ($hook !== 'toplevel_page_ua-parser') return;
-        wp_enqueue_script('uap50-advanced', plugin_dir_url(dirname(__FILE__)) . 'assets/advanced.js', array('jquery', 'uap50'), '5.1.0', true);
+        wp_enqueue_script('uap50-advanced', plugin_dir_url(dirname(__FILE__)) . 'assets/advanced.js', array('jquery', 'uap50'), '5.2.0', true);
     }
 
     private function auth() {
