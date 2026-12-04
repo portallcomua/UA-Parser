@@ -386,7 +386,27 @@ UAP50JS;
         $html=$this->fetch($url); if (is_wp_error($html)) wp_send_json_error(array('message'=>$html->get_error_message()),400);
         $parsed=$this->dom($html); if (!$parsed) wp_send_json_error(array('message'=>'HTML не розібрано.'),400);
         $xpath=$this->css_to_xpath($selector); if (!$xpath) wp_send_json_error(array('message'=>'Не підтримується цей CSS-селектор. Оберіть простий елемент без псевдокласів.'),400);
-        $nodes=$parsed[1]->query($xpath); $values=array(); foreach ($nodes as $n) { $v=trim(preg_replace('/\s+/u',' ',$n->textContent)); if ($n instanceof DOMAttr) $v=$n->value; if ($n instanceof DOMElement && $n->tagName==='img') $v=$n->getAttribute('data-src') ?: $n->getAttribute('data-lazy-src') ?: $n->getAttribute('data-original') ?: $n->getAttribute('src'); if ($v!=='') $values[]=$v; if (count($values)>=100) break; }
+        $nodes=$parsed[1]->query($xpath); $values=array();
+        $add_value = function($value) use (&$values) { $value=trim((string)$value); if ($value!=='' && !in_array($value,$values,true) && count($values)<100) $values[]=$value; };
+        foreach ($nodes as $n) {
+            if ($n instanceof DOMAttr) { $add_value($n->value); continue; }
+            if ($n instanceof DOMElement) {
+                if (in_array(strtolower($n->tagName), array('img','source'), true)) {
+                    $raw=$n->getAttribute('data-src') ?: $n->getAttribute('data-lazy-src') ?: $n->getAttribute('data-original') ?: $n->getAttribute('data-large_image') ?: $n->getAttribute('src') ?: $n->getAttribute('srcset');
+                    if (strpos($raw, ',')!==false) $raw=trim(explode(',', $raw)[0]);
+                    if (strpos($raw, ' ')!==false) $raw=trim(explode(' ', $raw)[0]);
+                    $add_value($raw);
+                } else {
+                    $descendants=$n->getElementsByTagName('img');
+                    if ($descendants->length) foreach ($descendants as $image) {
+                        $raw=$image->getAttribute('data-src') ?: $image->getAttribute('data-lazy-src') ?: $image->getAttribute('data-original') ?: $image->getAttribute('data-large_image') ?: $image->getAttribute('src');
+                        $add_value($raw);
+                    }
+                    else $add_value($n->getAttribute('content') ?: $n->getAttribute('data-value') ?: $n->getAttribute('aria-label') ?: $n->textContent);
+                }
+            } else $add_value($n->textContent);
+            if (count($values)>=100) break;
+        }
         wp_send_json_success(array('selector'=>$selector,'count'=>count($values),'values'=>$values));
     }
 
