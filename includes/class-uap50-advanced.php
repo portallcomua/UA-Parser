@@ -14,6 +14,7 @@ final class UAP50_Advanced {
     public function __construct() {
         add_action('wp_ajax_uap50_preview', array($this, 'preview'));
         add_action('wp_ajax_uap50_selector_extract', array($this, 'selector_extract'));
+        add_action('wp_ajax_uap50_discover_categories', array($this, 'discover_categories'));
         add_action('wp_ajax_uap50_queue_start', array($this, 'queue_start'));
         add_action('wp_ajax_uap50_queue_status', array($this, 'queue_status'));
         add_action('wp_ajax_uap50_queue_step', array($this, 'queue_step'));
@@ -35,6 +36,9 @@ final class UAP50_Advanced {
     private function auth() {
         if (!current_user_can('manage_options')) wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
         check_ajax_referer(self::NONCE, 'nonce');
+    }
+
+    private function require_pro() {
         if (!class_exists('UAP50_PayBox') || !UAP50_PayBox::is_pro()) {
             wp_send_json_error(array('message' => strpos(strtolower((string) determine_locale()), 'uk') === 0
                 ? 'Ця можливість доступна у PRO. Активуйте PRO через UA Project Manager → Pay Box.'
@@ -361,7 +365,8 @@ private function css_to_xpath($css) {
 
 
     public function preview() {
-        $this->auth(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $html=$this->fetch($url);
+        $this->auth();
+        $this->require_pro(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $html=$this->fetch($url);
         if (is_wp_error($html)) wp_send_json_error(array('message'=>$html->get_error_message()),400);
         $parsed=$this->dom($html); if (!$parsed) wp_send_json_error(array('message'=>'HTML не розібрано.'),400);
         list($dom,$xp)=$parsed;
@@ -431,7 +436,8 @@ UAP50JS;
     }
 
     public function selector_extract() {
-        $this->auth(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $selector=isset($_POST['selector'])?sanitize_text_field(wp_unslash($_POST['selector'])):'';
+        $this->auth();
+        $this->require_pro(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $selector=isset($_POST['selector'])?sanitize_text_field(wp_unslash($_POST['selector'])):'';
         $html=$this->fetch($url); if (is_wp_error($html)) wp_send_json_error(array('message'=>$html->get_error_message()),400);
         $parsed=$this->dom($html); if (!$parsed) wp_send_json_error(array('message'=>'HTML не розібрано.'),400);
         $xpath=$this->css_to_xpath($selector); if (!$xpath) wp_send_json_error(array('message'=>'Не підтримується цей CSS-селектор. Оберіть простий елемент без псевдокласів.'),400);
@@ -439,8 +445,36 @@ UAP50JS;
         wp_send_json_success(array('selector'=>$selector,'count'=>count($values),'values'=>$values));
     }
 
+    public function discover_categories() {
+        $this->auth();
+        $this->require_pro();
+        $url = isset($_POST['url']) ? wp_unslash($_POST['url']) : '';
+        $html = $this->fetch($url);
+        if (is_wp_error($html)) wp_send_json_error(array('message' => $html->get_error_message()), 400);
+        $parsed = $this->dom($html);
+        if (!$parsed) wp_send_json_error(array('message' => 'HTML не розібрано.'), 400);
+        $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+        $categories = array();
+        foreach ($parsed[1]->query('//a[@href]') as $anchor) {
+            $href = $this->absolute($anchor->getAttribute('href'), $url);
+            if (!$href || strtolower((string) wp_parse_url($href, PHP_URL_HOST)) !== $host) continue;
+            $label = trim(preg_replace('/\\s+/u', ' ', $anchor->textContent));
+            $path = (string) wp_parse_url($href, PHP_URL_PATH);
+            $class = $anchor->getAttribute('class') . ' ' . ($anchor->parentNode instanceof DOMElement ? $anchor->parentNode->getAttribute('class') : '');
+            if (!preg_match('/(category|catalog|collection|subcategory|product-category|shop-category|категор|каталог|колекц|department)/iu', $label . ' ' . $path . ' ' . $class)) continue;
+            if (preg_match('/(product-card|product-item|product-layout|product-miniature)/i', $class)) continue;
+            $candidate = $this->valid_url($href);
+            if (is_wp_error($candidate)) continue;
+            $key = untrailingslashit($candidate);
+            if (!isset($categories[$key])) $categories[$key] = array('url' => $candidate, 'label' => $label !== '' ? $label : $path);
+            if (count($categories) >= 100) break;
+        }
+        wp_send_json_success(array('categories' => array_values($categories), 'count' => count($categories)));
+    }
+
     public function queue_start() {
         $this->auth();
+        $this->require_pro();
         $url = isset($_POST['url']) ? wp_unslash($_POST['url']) : '';
         $safe = $this->valid_url($url);
         if (is_wp_error($safe)) wp_send_json_error(array('message' => $safe->get_error_message()), 400);
@@ -452,23 +486,38 @@ UAP50JS;
         $origin = (isset($parts['scheme']) ? $parts['scheme'] : 'https') . '://' . $parts['host'] . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
         $robots_url = $origin . '/robots.txt';
         $sitemap_url = $origin . '/sitemap.xml';
-        $queue = array_values(array_unique(array($safe, $robots_url, $sitemap_url)));
+        $include_sitemap = !empty($_POST['include_sitemap']) && sanitize_text_field(wp_unslash($_POST['include_sitemap'])) === '1';
+        $selected_urls = isset($_POST['selected_urls']) ? json_decode(wp_unslash($_POST['selected_urls']), true) : array();
+        if (!is_array($selected_urls)) $selected_urls = array();
+        $seeds = array();
+        foreach ($selected_urls as $candidate) {
+            $candidate_safe = $this->valid_url($candidate);
+            if (is_wp_error($candidate_safe)) continue;
+            if (strtolower((string) wp_parse_url($candidate_safe, PHP_URL_HOST)) !== strtolower((string) wp_parse_url($safe, PHP_URL_HOST))) continue;
+            $seeds[] = $candidate_safe;
+        }
+        if (!$seeds) $seeds = array($safe);
+        $queue = $seeds;
+        if ($include_sitemap) { $queue[] = $robots_url; $queue[] = $sitemap_url; }
+        $queue = array_values(array_unique($queue));
         set_transient($key, array(
             'queue' => $queue,
             'seen' => array(),
-            'sitemap_depth' => array($sitemap_url => 0),
+            'sitemap_depth' => $include_sitemap ? array($sitemap_url => 0) : array(),
             'scanned' => 0,
             'added' => 0,
             'errors' => array(),
             'done' => false,
             'selectors' => $selectors,
-            'start_url' => $safe
+            'start_url' => $safe,
+            'restrict_categories' => count($selected_urls) > 0
         ), DAY_IN_SECONDS);
-        wp_send_json_success(array('started' => true, 'queued' => count($queue), 'sitemaps' => 1));
+        wp_send_json_success(array('started' => true, 'queued' => count($queue), 'sitemaps' => $include_sitemap ? 1 : 0));
     }
 
     public function queue_status() {
-        $this->auth(); $q=get_transient(self::QUEUE.get_current_user_id());
+        $this->auth();
+        $this->require_pro(); $q=get_transient(self::QUEUE.get_current_user_id());
         if (!is_array($q)) wp_send_json_success(array('active'=>false));
         wp_send_json_success(array('active'=>empty($q['done']),'scanned'=>(int)$q['scanned'],'remaining'=>count($q['queue']),'added'=>(int)$q['added'],'url'=>isset($q['start_url'])?$q['start_url']:''));
     }
@@ -507,6 +556,7 @@ UAP50JS;
 
     public function queue_step() {
         $this->auth();
+        $this->require_pro();
         $uid = get_current_user_id();
         $key = self::QUEUE . $uid;
         $q = get_transient($key);
@@ -625,7 +675,7 @@ UAP50JS;
                     $in_product_card = preg_match('/(product|item-product|product-card|product-item)/i', $parent_class);
                     $pagination_link = preg_match('/(page|pagina|страниц|next|наступ|older|›|»|page=|paged=|offset=|pagination)/iu', $label . ' ' . $path . ' ' . $query . ' ' . $parent_class);
                     $category_link = preg_match('/(category|catalog|collection|subcategory|sub-category|product-category|shop-category|категор|каталог|колекц)/iu', $label . ' ' . $path . ' ' . $parent_class);
-                    if (($pagination_link || ($category_link && !$in_product_card)) && count($q['seen']) + count($q['queue']) < 500) $q['queue'][] = $href;
+                    if (($pagination_link || (empty($q['restrict_categories']) && $category_link && !$in_product_card)) && count($q['seen']) + count($q['queue']) < 500) $q['queue'][] = $href;
                 }
             }
         }
@@ -645,7 +695,18 @@ UAP50JS;
     }
 
     public function profile_save() {
-        $this->auth(); $name=isset($_POST['name'])?sanitize_text_field(wp_unslash($_POST['name'])):''; $data=isset($_POST['data'])?json_decode(wp_unslash($_POST['data']),true):array();
+        $this->auth();
+        $this->require_pro();
+        $name = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
+        $raw_data = isset($_POST['data']) ? wp_unslash($_POST['data']) : array();
+        if (is_string($raw_data)) {
+            $decoded = json_decode($raw_data, true);
+            $data = is_array($decoded) ? $decoded : array();
+        } elseif (is_array($raw_data)) {
+            $data = $raw_data;
+        } else {
+            $data = array();
+        }
         if (!$name || !is_array($data)) wp_send_json_error(array('message'=>'Вкажіть назву та параметри профілю.'),400);
         $encoded = wp_json_encode($data);
         if (!$encoded || strlen($encoded) > 50000) wp_send_json_error(array('message'=>'Профіль завеликий або має некоректний формат.'),400);
@@ -657,11 +718,13 @@ UAP50JS;
     }
 
     public function profile_list() {
-        $this->auth(); $profiles=get_option('uap50_profiles',array()); wp_send_json_success(array('profiles'=>is_array($profiles)?$profiles:array()));
+        $this->auth();
+        $this->require_pro(); $profiles=get_option('uap50_profiles',array()); wp_send_json_success(array('profiles'=>is_array($profiles)?$profiles:array()));
     }
 
     public function items_update() {
         $this->auth();
+        $this->require_pro();
         $raw = isset($_POST['items']) ? wp_unslash($_POST['items']) : '';
         $incoming = json_decode($raw, true);
         if (!is_array($incoming) || count($incoming) > 1000) wp_send_json_error(array('message'=>'Некоректний набір даних.'),400);
@@ -753,6 +816,7 @@ UAP50JS;
 
     public function export_profile() {
         $this->auth();
+        $this->require_pro();
         $profile = isset($_POST['profile']) ? sanitize_key($_POST['profile']) : 'csv';
         $allowed = array('prom','rozetka','woocommerce','opencart','virtuemart','joomshopping','wordpress');
         if (!in_array($profile, $allowed, true)) wp_send_json_error(array('message'=>'Невідомий профіль експорту.'),400);
@@ -946,6 +1010,7 @@ UAP50JS;
      */
     public function publish_start() {
         $this->auth();
+        $this->require_pro();
         $items = get_transient(self::ITEMS . get_current_user_id());
         if (!is_array($items) || !$items) wp_send_json_error(array('message' => 'Немає зібраних матеріалів.'), 400);
         $selected = isset($_POST['selected_json']) ? json_decode(wp_unslash($_POST['selected_json']), true) : null;
@@ -980,6 +1045,7 @@ UAP50JS;
      */
     public function publish_step() {
         $this->auth();
+        $this->require_pro();
         $uid = get_current_user_id();
         $key = self::PUBLISH . $uid;
         $job = get_transient($key);
@@ -1090,6 +1156,7 @@ UAP50JS;
 
     public function publish_advanced() {
         $this->auth();
+        $this->require_pro();
         $items=get_transient(self::ITEMS.get_current_user_id()); if (!is_array($items)) $items=array();
         $selected=isset($_POST['selected_json'])?json_decode(wp_unslash($_POST['selected_json']),true):(isset($_POST['selected'])?(array)wp_unslash($_POST['selected']):array()); if (!is_array($selected)||!$selected) wp_send_json_error(array('message'=>'Оберіть хоча б один матеріал для публікації.'),400); $items=array_values(array_filter($items,function($it)use($selected){return in_array($it['id'],$selected,true);}));
         $type=isset($_POST['post_type'])?sanitize_key($_POST['post_type']):'product'; $status=isset($_POST['post_status'])?sanitize_key($_POST['post_status']):'draft';
