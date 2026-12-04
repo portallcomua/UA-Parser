@@ -31,6 +31,11 @@ jobs:
             php -l "$file"
           done
 
+      - name: JavaScript syntax check
+        run: |
+          node --check assets/admin.js
+          node --check assets/advanced.js
+
       - name: Build installable WordPress ZIP
         shell: bash
         run: |
