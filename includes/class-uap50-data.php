@@ -291,8 +291,15 @@ private static function css_xpath($selector) {
             $image_xpath = self::css_xpath($selectors[$image_field]);
             if (!$image_xpath) continue;
             foreach (@$xp->query($image_xpath) as $node) {
-                $selected_image = self::image_from_node($node, $url);
-                if ($selected_image && !in_array($selected_image, $selected_images, true)) $selected_images[] = $selected_image;
+                if ($node instanceof DOMElement && !in_array(strtolower($node->tagName), array('img','source','a'), true)) {
+                    foreach ($node->getElementsByTagName('img') as $nested_image) {
+                        $selected_image = self::image_from_node($nested_image, $url);
+                        if ($selected_image && !in_array($selected_image, $selected_images, true)) $selected_images[] = $selected_image;
+                    }
+                } else {
+                    $selected_image = self::image_from_node($node, $url);
+                    if ($selected_image && !in_array($selected_image, $selected_images, true)) $selected_images[] = $selected_image;
+                }
             }
         }
         if ($selected_images) $images = array_values(array_unique(array_merge($selected_images, $images)));
