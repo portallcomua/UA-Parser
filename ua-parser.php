@@ -2,7 +2,7 @@
 /**
  * Plugin Name: UA Parser
  * Description: Візуальний збір вебконтенту, черга сторінок, CMS-профілі та публікація у WordPress/WooCommerce.
- * Version: 5.0.0-beta.9
+ * Version: 5.1.0
  * Author: portallcomua
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -11,7 +11,7 @@
 if (!defined('ABSPATH')) exit;
 
 final class UA_Parser_50 {
-    const VERSION = '5.0.0-beta.9';
+    const VERSION = '5.1.0';
     const NONCE = 'uap50_nonce';
     const STORE = 'uap50_items_';
 
@@ -47,7 +47,7 @@ final class UA_Parser_50 {
         ob_start();
         ?>
         <div class="wrap uap50">
-            <h1>UA Parser <small>5.0 beta.9</small></h1>
+            <h1>UA Parser <small>5.1.0</small></h1>
             <p>Збір даних з публічної сторінки та публікація результатів на цьому WordPress-сайті.</p>
             <section class="uap50-card">
                 <label for="uap50-url"><b>URL сайту або сторінки</b></label>
@@ -506,3 +506,4 @@ new UAP50_GitHub_Updater();
 
 require_once __DIR__ . '/includes/class-uap50-data.php';
 require_once __DIR__ . '/includes/class-uap50-advanced.php';
+require_once __DIR__ . '/includes/class-uap50-paybox.php';
