@@ -252,7 +252,9 @@ final class UAP50_Advanced {
             $stock_quantity = $stock_node && is_numeric($stock_node->nodeValue ?: $stock_node->textContent) ? max(0, (int) ($stock_node->nodeValue ?: $stock_node->textContent)) : '';
             $images = array();
             $imageParts = !empty($selectors['image']) ? preg_split('/\s+/', trim($selectors['image'])) : array();
-            $customImage = !empty($selectors['image']) ? $this->relative_xpath($this->css_to_xpath($selectors['image'])) : '';
+            $image_selectors = array();
+            foreach (array('image', 'gallery') as $image_field) if (!empty($selectors[$image_field])) $image_selectors = array_merge($image_selectors, (array) $selectors[$image_field]);
+            $customImage = $image_selectors ? $this->relative_xpath($this->css_to_xpath($image_selectors)) : '';
             $imageNodes = $customImage !== '' ? $q->query($customImage, $card) : $q->query('.//img[@src or @data-src or @data-lazy-src or @data-original]', $card);
             foreach ($imageNodes as $img) {
                 $raw = $img->getAttribute('data-src') ?: $img->getAttribute('data-lazy-src') ?: $img->getAttribute('data-original') ?: $img->getAttribute('src');
@@ -288,6 +290,13 @@ final class UAP50_Advanced {
                 }
             }
             $categories = array();
+            if (!empty($selectors['category'])) {
+                $category_xpath = $this->relative_xpath($this->css_to_xpath($selectors['category']));
+                if ($category_xpath) foreach ($q->query($category_xpath, $card) as $selected_category) {
+                    $value = sanitize_text_field(trim($selected_category instanceof DOMAttr ? $selected_category->value : $selected_category->textContent));
+                    if ($value !== '' && !in_array($value, $categories, true)) $categories[] = $value;
+                }
+            }
             foreach ($q->query('.//*[@itemprop="category"] | .//*[@class and contains(translate(@class,"BREADCRUMB","breadcrumb"),"breadcrumb")]//a', $card) as $category_node) {
                 $category_value = sanitize_text_field(trim($category_node->textContent));
                 if ($category_value !== '' && !in_array($category_value, $categories, true)) $categories[] = $category_value;
