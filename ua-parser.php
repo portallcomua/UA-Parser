@@ -2,7 +2,7 @@
 /**
  * Plugin Name: UA Parser
  * Description: Візуальний збір вебконтенту, черга сторінок, CMS-профілі та публікація у WordPress/WooCommerce.
- * Version: 5.1.0
+ * Version: 5.2.0
  * Author: portallcomua
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -11,7 +11,7 @@
 if (!defined('ABSPATH')) exit;
 
 final class UA_Parser_50 {
-    const VERSION = '5.1.0';
+    const VERSION = '5.2.0';
     const NONCE = 'uap50_nonce';
     const STORE = 'uap50_items_';
 
@@ -38,7 +38,8 @@ final class UA_Parser_50 {
             'export' => admin_url('admin-post.php'),
             'nonce' => wp_create_nonce(self::NONCE),
             'exportNonce' => wp_create_nonce('uap50_export'),
-            'language' => strpos(get_locale(), 'uk') === 0 ? 'uk' : 'en'
+            'language' => strpos(get_locale(), 'uk') === 0 ? 'uk' : 'en',
+            'isPro' => class_exists('UAP50_PayBox') && UAP50_PayBox::is_pro()
         ));
     }
 
@@ -47,17 +48,23 @@ final class UA_Parser_50 {
         ob_start();
         ?>
         <div class="wrap uap50">
-            <h1>UA Parser <small>5.1.0</small></h1>
+            <h1>UA Parser <small>5.2.0</small></h1>
             <p>Збір даних з публічної сторінки та публікація результатів на цьому WordPress-сайті.</p>
             <section class="uap50-card">
-                <label for="uap50-url"><b>URL сайту або сторінки</b></label>
+                <label for="uap50-url"><b>Посилання на сторінку-зразок</b></label>
                 <div class="uap50-row">
                     <input id="uap50-url" type="url" placeholder="https://example.com/product/example">
                     <button class="button" id="uap50-scan">Аналізувати</button>
                     <button class="button button-primary" id="uap50-collect">Зібрати сторінку</button>
                     <button class="button" id="uap50-crawl">Зібрати пов’язані сторінки</button><button class="button" id="uap50-resume-queue" style="display:none">Продовжити чергу</button>
                 </div>
-                <p class="description">Візуально оберіть поля на сторінці, запустіть фонову пакетну чергу та збережіть профіль.</p>
+                <div class="uap50-row uap50-source-scope">
+                    <label><b>Головний домен</b><input id="uap50-domain" type="url" placeholder="https://example.com"></label>
+                    <label><b>Конкретна категорія (необов'язково)</b><input id="uap50-category-url" type="url" placeholder="https://example.com/category"></label>
+                    <button class="button" type="button" id="uap50-discover-categories">Знайти категорії</button>
+                </div>
+                <div id="uap50-category-list" class="uap50-category-list" hidden></div>
+                <p class="description">Сторінка-зразок визначає тип матеріалу та поля. Для збору виберіть категорії або вкажіть одну конкретну категорію. Повний sitemap підключається окремо.</p>
             </section>
             <section class="uap50-card uap50-visual">
                 <h2>Візуальний конструктор</h2>
@@ -79,9 +86,9 @@ final class UA_Parser_50 {
             <section class="uap50-card">
                 <h2>Зібрані дані</h2>
                 <label for="uap50-source-filter">Тип джерела <select id="uap50-source-filter"><option value="all">Усі типи</option><option value="product">Товари</option><option value="article">Статті та новини</option><option value="business">Бізнеси й послуги</option><option value="ad">Оголошення</option><option value="listing">Інші списки</option></select></label>
-                <details class="uap50-results-toggle" open><summary>Результати збору — показати / сховати</summary><div id="uap50-results"><p>Поки немає результатів.</p></div></details>
+                <details class="uap50-results-toggle"><summary>Результати збору — показати / сховати</summary><div id="uap50-results"><p>Поки немає результатів.</p></div></details>
                 <div class="uap50-row uap50-actions">
-                    <button class="button" id="uap50-export" disabled>Експорт CSV</button><label>Роздільник CSV <input id="uap50-delimiter" type="text" value=";" maxlength="1" style="width:42px"></label><select id="uap50-export-profile"><option value="prom">Prom</option><option value="rozetka">Rozetka</option><option value="opencart">OpenCart</option><option value="virtuemart">VirtueMart</option><option value="joomshopping">JoomShopping</option><option value="woocommerce">WooCommerce</option><option value="wordpress">WordPress</option></select><button class="button" id="uap50-export-profile-btn" disabled>Експорт за профілем</button>
+                    <button class="button" id="uap50-export" disabled>Експорт CSV</button><label>Роздільник CSV <select id="uap50-delimiter-mode"><option value=";">;</option><option value=",">,</option><option value="custom">Власний</option></select><input id="uap50-delimiter" type="text" value=";" maxlength="1" style="width:42px" aria-label="Власний роздільник"></label><select id="uap50-export-profile"><option value="prom">Prom</option><option value="rozetka">Rozetka</option><option value="opencart">OpenCart</option><option value="virtuemart">VirtueMart</option><option value="joomshopping">JoomShopping</option><option value="woocommerce">WooCommerce</option><option value="wordpress">WordPress</option></select><button class="button" id="uap50-export-profile-btn" disabled>Експорт за профілем</button>
                     <p class="description">Prom і WooCommerce мають спеціальні CSV-схеми. Rozetka експортується як зовнішній CSV і потребує зіставлення полів та категорії в кабінеті продавця. OpenCart і Joomla — універсальні CSV для імпортера, встановленого на вашому сайті.</p>
                     <select id="uap50-type">
                         <option value="post">Записи WordPress</option>
