@@ -73,7 +73,7 @@ window.addEventListener('message',function(ev){
   selectors[kind]=current.concat([d.selector]);
   var vals=r.data.values||[],label=fieldLabels[kind]||[kind,kind];
   var html='<div class="uap50-selector-row" data-kind="'+esc(kind)+'" data-selector="'+esc(d.selector)+'"><b>'+esc(tr(label[0],label[1]))+'</b><button type="button" class="button-link uap50-remove-selector">'+tr('Видалити','Remove')+'</button><small>'+tr('Знайдено значень: ','Values found: ')+r.data.count+'</small><div class="uap50-selector-values">';
-  vals.slice(0,8).forEach(function(v){if((kind==='image'||kind==='gallery')&&/^https?:\\/\\//i.test(v)){html+='<img src="'+esc(v)+'" alt="" loading="lazy">';}else{html+='<span>'+esc(v)+'</span>';}});html+='</div><details class="uap50-selector-technical"><summary>'+tr('Технічний селектор','CSS selector')+'</summary><code>'+esc(d.selector)+'</code></details></div>';
+  vals.slice(0,8).forEach(function(v){if((kind==='image'||kind==='gallery')&&(v.indexOf('http://')===0||v.indexOf('https://')===0)){html+='<img src="'+esc(v)+'" alt="" loading="lazy">';}else{html+='<span>'+esc(v)+'</span>';}});html+='</div><details class="uap50-selector-technical"><summary>'+tr('Технічний селектор','CSS selector')+'</summary><code>'+esc(d.selector)+'</code></details></div>';
   $('#uap50-selector-fields').append(html);
  }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка перевірки CSS-селектора.','CSS selector validation failed.'));});
 });
