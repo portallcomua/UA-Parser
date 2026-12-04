@@ -22,7 +22,7 @@ final class UAP50_PayBox {
         if (!self::manager_available()) return;
         $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
         if (!$service && function_exists('\\UAPM\\PayBox\\upb_register_service')) {
-            \\UAPM\\PayBox\\upb_register_service(
+            \UAPM\PayBox\upb_register_service(
                 self::SERVICE_SLUG,
                 'UA Parser',
                 array(
