@@ -14,13 +14,13 @@ final class UAP50_PayBox {
     }
 
     public static function manager_available() {
-        return class_exists('\\UAPM\\PayBox\\UPB_Services')
-            && class_exists('\\UAPM\\PayBox\\UPB_Freemius');
+        return class_exists('\UAPM\PayBox\UPB_Services')
+            && class_exists('\UAPM\PayBox\UPB_Freemius');
     }
 
     public static function register_service() {
         if (!self::manager_available()) return;
-        $service = \\UAPM\\PayBox\\UPB_Services::by_slug(self::SERVICE_SLUG);
+        $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
         if (!$service && function_exists('\\UAPM\\PayBox\\upb_register_service')) {
             \\UAPM\\PayBox\\upb_register_service(
                 self::SERVICE_SLUG,
@@ -36,7 +36,7 @@ final class UAP50_PayBox {
 
     public static function service() {
         if (!self::manager_available()) return null;
-        return \\UAPM\\PayBox\\UPB_Services::by_slug(self::SERVICE_SLUG);
+        return \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
     }
 
     public static function is_pro($user_id = 0) {
@@ -46,12 +46,12 @@ final class UAP50_PayBox {
         if (!$user || !is_email($user->user_email)) return false;
         $service = self::service();
         if (!$service || empty($service['id']) || empty($service['enabled'])) return false;
-        return (bool) \\UAPM\\PayBox\\UPB_Freemius::is_email_active((int) $service['id'], $user->user_email);
+        return (bool) \UAPM\PayBox\UPB_Freemius::is_email_active((int) $service['id'], $user->user_email);
     }
 
     private static function checkout_url($service, $email) {
-        if (!$service || empty($service['enabled']) || !class_exists('\\UAPM\\PayBox\\UPB_Freemius')) return '';
-        $url = \\UAPM\\PayBox\\UPB_Freemius::checkout_url($service);
+        if (!$service || empty($service['enabled']) || !class_exists('\UAPM\PayBox\UPB_Freemius')) return '';
+        $url = \UAPM\PayBox\UPB_Freemius::checkout_url($service);
         if (!$url) return '';
         if (is_email($email)) $url = add_query_arg(array('user_email' => $email, 'readonly_user' => 'true'), $url);
         return $url;
