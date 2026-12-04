@@ -231,7 +231,7 @@ final class UA_Parser_50 {
         wp_send_json_success(array('fields' => array(
             array('label' => $is_english ? 'Detected content type' : 'Визначений тип контенту', 'value' => isset($item['content_type']) ? $item['content_type'] : 'page'),
             array('label' => $is_english ? 'Title' : 'Заголовок', 'value' => $item['title']),
-            array('label' => $is_english ? 'Description' : 'Опис', 'value' => wp_strip_all_tags($item['description'])),
+            array('label' => $is_english ? 'Description' : 'Опис', 'value' => wp_kses_post($item['description'])),
             array('label' => $is_english ? 'Price' : 'Ціна', 'value' => $item['price']),
             array('label' => $is_english ? 'Images found' : 'Зображень знайдено', 'value' => count($item['images'])),
             array('label' => $is_english ? 'Attribute groups' : 'Груп характеристик', 'value' => count(isset($item['attributes']) ? $item['attributes'] : array())),
