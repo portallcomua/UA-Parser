@@ -1,6 +1,16 @@
 jQuery(function($){
 'use strict';
-var selectors={}, currentItems=[], frame=$('#uap50-preview-frame'), sourceUrl='';
+var selectors={}, currentItems=[], frame=$('#uap50-preview-frame'), sourceUrl='', activeKind='';
+var fieldKinds=['title','description','price','image','gallery','brand','sku','color','size','material','attribute','category'];
+var fieldLabels={title:['Назва','Title'],description:['Опис','Description'],price:['Ціна','Price'],image:['Головне фото','Main image'],gallery:['Галерея','Gallery'],brand:['Бренд','Brand'],sku:['Артикул','SKU'],color:['Колір','Color'],size:['Розмір','Size'],material:['Матеріал','Material'],attribute:['Характеристика','Attribute'],category:['Категорія','Category']};
+var toolbar='<div class="uap50-selector-toolbar"><div class="uap50-selector-chips">';
+fieldKinds.forEach(function(k){toolbar+='<button type="button" class="button uap50-field-chip" data-field="'+k+'">'+tr(fieldLabels[k][0],fieldLabels[k][1])+'</button>';});
+toolbar+='</div><label class="uap50-mode-label"><input type="checkbox" id="uap50-select-mode" checked> '+tr('Режим вибору елементів','Element selection mode')+'</label></div>';
+$('#uap50-preview-frame').before(toolbar);
+$('#uap50-visual-profile-name').remove();
+$('#uap50-save-profile').before('<input id="uap50-profile-name" type="text" maxlength="80" placeholder="'+tr('Назва профілю','Profile name')+'" style="max-width:220px">');
+$('#uap50-visual .uap50-row').first().after('<label class="uap50-sitemap-opt"><input type="checkbox" id="uap50-include-sitemap"> '+tr('Додати sitemap для повного обходу сайту','Include sitemap for a full-site crawl')+'</label>');
+$('#uap50-selector-fields').before('<div class="uap50-selected-preview"><strong>'+tr('Вибрані поля','Selected fields')+'</strong></div>');
 function log(s){var b=$('#uap50-log');b.text('['+new Date().toLocaleTimeString()+'] '+s+'\n'+b.text());}
 function req(action,data){data=data||{};data.action=action;data.nonce=UAP50.nonce;return $.post(UAP50.ajax,data);}
 function esc(v){return $('<div>').text(v==null?'':String(v)).html();}
@@ -20,38 +30,45 @@ function preview(){
  $('#uap50-preview').prop('disabled',true).text(tr('Завантаження…','Loading…'));
  req('uap50_preview',{url:sourceUrl}).done(function(r){
   if(!r.success){log(r.data.message||tr('Помилка попереднього перегляду.','Preview failed.'));return;}
-  frame.attr('srcdoc',r.data.html);$('#uap50-selector-fields').empty();selectors={};log(tr('Попередній перегляд готовий. Натисніть на потрібний елемент.','Preview ready. Click an element to select it.'));
+  frame.attr('srcdoc',r.data.html);$('#uap50-selector-fields').empty();selectors={};activeKind='';$('.uap50-field-chip').removeClass('button-primary');log(tr('Попередній перегляд готовий. Спочатку виберіть тип поля, потім торкніться елемента.','Preview ready. Choose a field type, then tap an element.'));
  }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка завантаження.','Loading failed.'));})
  .always(function(){$('#uap50-preview').prop('disabled',false).text(tr('Оновити попередній перегляд','Refresh preview'));});
 }
 $('#uap50-preview').on('click',preview);
+$('.uap50-field-chip').on('click',function(){activeKind=$(this).data('field');$('.uap50-field-chip').removeClass('button-primary');$(this).addClass('button-primary');});
+$('#uap50-select-mode').on('change',function(){if(frame[0]&&frame[0].contentWindow)frame[0].contentWindow.postMessage({uap50Mode:this.checked?'select':'scroll'},'*');});
 window.addEventListener('message',function(ev){
  if(ev.source!==frame[0].contentWindow||!ev.data||!ev.data.uap50Selector)return;
  var d=ev.data.uap50Selector;
- var suggested=['title','description','price','image','brand','sku','color','size','material','attribute'].includes(d.suggestedField)?d.suggestedField:'description';var kind=window.prompt(tr('Вибрано елемент <'+d.tag+'>. Вкажіть поле (тип визначено автоматично):\n title — назва\n description — опис\n price — ціна\n image — зображення\n brand — бренд\n sku — артикул\n color — колір\n size — розмір\n material — матеріал\n attribute — інша характеристика','Selected element <'+d.tag+'>. Choose a field (type was detected automatically):\n title — title\n description — description\n price — price\n image — image\n brand — brand\n sku — SKU\n color — color\n size — size\n material — material\n attribute — custom attribute'),suggested);
- if(!kind)return;kind=kind.toLowerCase().trim();
- if(!['title','description','price','image','brand','sku','color','size','material','attribute'].includes(kind)){log(tr('Невідомий тип поля.','Unknown field type.'));return;}
- selectors[kind]=d.selector;
+ var suggested=fieldKinds.includes(d.suggestedField)?d.suggestedField:'description';
+ var kind=activeKind||suggested;activeKind='';$('.uap50-field-chip').removeClass('button-primary');
+ var current=Array.isArray(selectors[kind])?selectors[kind]:(selectors[kind]?[selectors[kind]]:[]);
+ if(current.indexOf(d.selector)!==-1){log(tr('Цей селектор уже додано.','This selector is already added.'));return;}
  req('uap50_selector_extract',{url:sourceUrl,selector:d.selector}).done(function(r){
   if(!r.success){log(r.data.message||tr('Не вдалося перевірити селектор.','Could not validate selector.'));return;}
-  var vals=r.data.values||[];
-  var html='<div class="uap50-selector-row"><b>'+esc(kind)+'</b> <code>'+esc(d.selector)+'</code><button type="button" class="button-link uap50-remove-selector" data-kind="'+esc(kind)+'">'+tr('Видалити','Remove')+'</button><small>'+tr('Знайдено: ','Found: ')+r.data.count+'</small><ul>';
+  selectors[kind]=current.concat([d.selector]);
+  var vals=r.data.values||[],label=fieldLabels[kind]||[kind,kind];
+  var html='<div class="uap50-selector-row" data-kind="'+esc(kind)+'" data-selector="'+esc(d.selector)+'"><b>'+esc(tr(label[0],label[1]))+'</b> <code>'+esc(d.selector)+'</code><button type="button" class="button-link uap50-remove-selector">'+tr('Видалити','Remove')+'</button><small>'+tr('Знайдено: ','Found: ')+r.data.count+'</small><ul>';
   vals.slice(0,5).forEach(function(v){html+='<li>'+esc(v)+'</li>';});html+='</ul></div>';
-  $('#uap50-selector-fields').find('[data-kind="'+kind+'"]').remove();$('#uap50-selector-fields').append(html);
+  $('#uap50-selector-fields').append(html);
  }).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка перевірки CSS-селектора.','CSS selector validation failed.'));});
 });
-$('#uap50-selector-fields').on('click','.uap50-remove-selector',function(){delete selectors[$(this).data('kind')];$(this).closest('.uap50-selector-row').remove();});
+$('#uap50-selector-fields').on('click','.uap50-remove-selector',function(){
+ var row=$(this).closest('.uap50-selector-row'),kind=row.attr('data-kind'),selector=row.attr('data-selector');
+ var current=Array.isArray(selectors[kind])?selectors[kind]:(selectors[kind]?[selectors[kind]]:[]);
+ selectors[kind]=current.filter(function(value){return value!==selector;});if(!selectors[kind].length)delete selectors[kind];row.remove();
+});
 $('#uap50-save-profile').on('click',function(){
- var name=window.prompt(tr('Назва профілю збору:','Collection profile name:'));if(!name)return;
+ var name=$('#uap50-profile-name').val().trim();if(!name){$('#uap50-profile-name').trigger('focus');log(tr('Вкажіть назву профілю.','Enter a profile name.'));return;}
  sourceUrl=$('#uap50-url').val().trim()||sourceUrl;
- req('uap50_profile_save',{name:name,data:{url:sourceUrl,selectors:selectors}}).done(function(r){if(r.success){log(tr('Профіль «'+name+'» збережено.','Profile “'+name+'” saved.'));loadProfiles();}else log(r.data.message||tr('Помилка збереження профілю.','Could not save profile.'));});
+ req('uap50_profile_save',{name:name,data:{url:sourceUrl,selectors:selectors}}).done(function(r){if(r.success){log(tr('Профіль «'+name+'» збережено.','Profile “'+name+'” saved.'));loadProfiles();}else log(r.data.message||tr('Помилка збереження профілю.','Could not save profile.'));}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка збереження профілю.','Profile save failed.'));});
 });
 function loadProfiles(){req('uap50_profile_list').done(function(r){if(!r.success)return;var s=$('#uap50-profile-list').empty().append('<option value="">'+tr('Виберіть профіль','Select a profile')+'</option>');$.each(r.data.profiles||{},function(id,p){s.append($('<option>').val(id).text(p.name));});});}
-$('#uap50-profile-list').on('change',function(){var id=$(this).val();if(!id)return;req('uap50_profile_list').done(function(r){var p=r.data.profiles[id];if(!p)return;selectors=p.data.selectors||{};if(p.data.url)$('#uap50-url').val(p.data.url);sourceUrl=p.data.url||sourceUrl;$('#uap50-selector-fields').html('<p>'+tr('Завантажено селекторів: ','Selectors loaded: ')+Object.keys(selectors).length+'. '+tr('Натисніть «Завантажити попередній перегляд» для перевірки.','Load the preview to verify them.')+'</p>');});});
+$('#uap50-profile-list').on('change',function(){var id=$(this).val();if(!id)return;req('uap50_profile_list').done(function(r){var p=r.data.profiles[id];if(!p)return;selectors=p.data.selectors||{};if(p.data.url)$('#uap50-url').val(p.data.url);sourceUrl=p.data.url||sourceUrl;$('#uap50-selector-fields').empty();Object.keys(selectors).forEach(function(kind){var list=Array.isArray(selectors[kind])?selectors[kind]:[selectors[kind]];list.forEach(function(sel){$('#uap50-selector-fields').append('<div class="uap50-selector-row" data-kind="'+esc(kind)+'" data-selector="'+esc(sel)+'"><b>'+esc(kind)+'</b> <code>'+esc(sel)+'</code><button type="button" class="button-link uap50-remove-selector">'+tr('Видалити','Remove')+'</button></div>');});});});});
 function runQueue(resume){
  var url=$('#uap50-url').val().trim();if(!url){log(tr('Вкажіть адресу для черги.','Enter a URL for the crawl queue.'));return;}
  $('#uap50-crawl').prop('disabled',true);$('#uap50-bar').css('width','1%');$('#uap50-percent').text('0%');$('#uap50-status').text(tr('Запуск черги…','Starting queue…'));
- if(resume){step();}else{req('uap50_queue_start',{url:url,selectors:JSON.stringify(selectors)}).done(function(r){if(!r.success){log(r.data.message||tr('Чергу не запущено.','Could not start the queue.'));return;}step();}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка запуску черги.','Queue start failed.'));$('#uap50-crawl').prop('disabled',false);});}
+ if(resume){step();}else{req('uap50_queue_start',{url:url,selectors:JSON.stringify(selectors),include_sitemap:$('#uap50-include-sitemap').is(':checked')?'1':'0'}).done(function(r){if(!r.success){log(r.data.message||tr('Чергу не запущено.','Could not start the queue.'));return;}step();}).fail(function(x){log(x.responseJSON&&x.responseJSON.data?x.responseJSON.data.message:tr('Помилка запуску черги.','Queue start failed.'));$('#uap50-crawl').prop('disabled',false);});}
  function step(){
   req('uap50_queue_step',{batch:1}).done(function(r){
    if(!r.success){log(r.data.message||tr('Помилка черги.','Queue error.'));$('#uap50-crawl').prop('disabled',false);return;}
