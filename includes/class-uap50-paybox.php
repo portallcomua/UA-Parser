@@ -28,7 +28,7 @@ final class UAP50_PayBox {
                 array(
                     'service_type' => 'license',
                     'description' => 'PRO access for UA Parser WordPress plugin.',
-                    'enabled' => 0,
+                    'enabled' => 1,
                 )
             );
         }

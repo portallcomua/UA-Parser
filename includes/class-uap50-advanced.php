@@ -14,6 +14,7 @@ final class UAP50_Advanced {
     public function __construct() {
         add_action('wp_ajax_uap50_preview', array($this, 'preview'));
         add_action('wp_ajax_uap50_selector_extract', array($this, 'selector_extract'));
+        add_action('wp_ajax_uap50_discover_categories', array($this, 'discover_categories'));
         add_action('wp_ajax_uap50_queue_start', array($this, 'queue_start'));
         add_action('wp_ajax_uap50_queue_status', array($this, 'queue_status'));
         add_action('wp_ajax_uap50_queue_step', array($this, 'queue_step'));
@@ -29,12 +30,15 @@ final class UAP50_Advanced {
 
     public function assets($hook) {
         if ($hook !== 'toplevel_page_ua-parser') return;
-        wp_enqueue_script('uap50-advanced', plugin_dir_url(dirname(__FILE__)) . 'assets/advanced.js', array('jquery', 'uap50'), '5.1.0', true);
+        wp_enqueue_script('uap50-advanced', plugin_dir_url(dirname(__FILE__)) . 'assets/advanced.js', array('jquery', 'uap50'), '5.2.0', true);
     }
 
     private function auth() {
         if (!current_user_can('manage_options')) wp_send_json_error(array('message' => 'Недостатньо прав.'), 403);
         check_ajax_referer(self::NONCE, 'nonce');
+    }
+
+    private function require_pro() {
         if (!class_exists('UAP50_PayBox') || !UAP50_PayBox::is_pro()) {
             wp_send_json_error(array('message' => strpos(strtolower((string) determine_locale()), 'uk') === 0
                 ? 'Ця можливість доступна у PRO. Активуйте PRO через UA Project Manager → Pay Box.'
@@ -112,75 +116,7 @@ final class UAP50_Advanced {
 
     private function extract_item($html, $url, $selectors = array()) {
         return UAP50_Data::extract($html, $url, $selectors);
-        $parsed = $this->dom($html); if (!$parsed) return new WP_Error('html','HTML не розібрано.');
-        list($dom,$xp) = $parsed;
-        $pick = function($selector, $fallback) use ($dom,$xp) {
-            if ($selector && preg_match('/^[a-zA-Z0-9_#\.\[\]="\'\- >:+~*]+$/', $selector)) {
-                $xpath = $this->css_to_xpath($selector);
-                if ($xpath) { $n=$xp->query($xpath)->item(0); if ($n) return trim(preg_replace('/\s+/u',' ',($n instanceof DOMAttr)?$n->value:$n->textContent)); }
-            }
-            $n=$xp->query($fallback)->item(0); return $n ? trim(preg_replace('/\s+/u',' ',($n instanceof DOMAttr)?$n->value:$n->textContent)) : '';
-        };
-        $title = $pick(isset($selectors['title'])?$selectors['title']:'', '//h1 | //meta[@property="og:title"]/@content | //title');
-        $description = $pick(isset($selectors['description'])?$selectors['description']:'', '//meta[@name="description"]/@content | //article | //main');
-        $price = $pick(isset($selectors['price'])?$selectors['price']:'', '//*[@itemprop="price"] | //*[contains(@class,"price") or contains(@class,"Price")]');
-
-        // Structured data is more reliable than guessing from visual CSS classes.
-        $attrs = array();
-        $structured = array();
-        foreach ($xp->query('//script[@type="application/ld+json"]') as $jsonNode) {
-            $decoded = json_decode(trim($jsonNode->textContent), true);
-            if (is_array($decoded)) {
-                $stack = array($decoded);
-                while ($stack) {
-                    $candidate = array_pop($stack);
-                    if (!is_array($candidate)) continue;
-                    if (isset($candidate['@graph']) && is_array($candidate['@graph'])) foreach ($candidate['@graph'] as $graphNode) $stack[] = $graphNode;
-                    $types = isset($candidate['@type']) ? (array) $candidate['@type'] : array();
-                    if (!$structured && array_intersect($types, array('Product','ProductGroup','Article','NewsArticle','BlogPosting','WebPage'))) $structured = $candidate;
-                    if (isset($candidate[0]) && is_array($candidate[0])) foreach ($candidate as $child) $stack[] = $child;
-                }
-            }
-        }
-        if (!$title && !empty($structured['name'])) $title = is_string($structured['name']) ? $structured['name'] : '';
-        if (!$title && !empty($structured['headline'])) $title = (string) $structured['headline'];
-        if (!$description && !empty($structured['description'])) $description = (string) $structured['description'];
-        if (!$price && !empty($structured['offers'])) {
-            $offers = isset($structured['offers'][0]) ? $structured['offers'][0] : $structured['offers'];
-            if (is_array($offers) && isset($offers['price'])) $price = (string) $offers['price'] . (!empty($offers['priceCurrency']) ? ' ' . $offers['priceCurrency'] : '');
-        }
-        if (!empty($structured['sku'])) $attrs['sku'] = sanitize_text_field((string) $structured['sku']);
-        if (!empty($structured['brand'])) $attrs['brand'] = sanitize_text_field(is_array($structured['brand']) ? (isset($structured['brand']['name']) ? $structured['brand']['name'] : '') : $structured['brand']);
-        $images = array();
-        if (!empty($structured['image'])) {
-            foreach ((array) $structured['image'] as $structuredImage) {
-                $imageUrl = is_array($structuredImage) ? (isset($structuredImage['url']) ? $structuredImage['url'] : (isset($structuredImage['contentUrl']) ? $structuredImage['contentUrl'] : '')) : $structuredImage;
-                $absoluteImage = $this->absolute($imageUrl, $url);
-                if ($absoluteImage) $images[] = $absoluteImage;
-            }
-        }
-        if (!empty($selectors['image'])) { $ix=$this->css_to_xpath($selectors['image']); if ($ix) foreach ($xp->query($ix) as $im) { $v=($im instanceof DOMElement)?($im->getAttribute('src')?:$im->getAttribute('data-src')):$im->nodeValue; $u=$this->absolute($v,$url); if ($u) $images[]=$u; } }
-        $queries = array('//meta[@property="og:image"]/@content','//meta[@name="twitter:image"]/@content','//img[@src]/@src','//img[@data-src]/@data-src','//img[@data-lazy-src]/@data-lazy-src','//img[@data-original]/@data-original','//img[@srcset]/@srcset','//a[contains(@class,"gallery")]/@href');
-        foreach ($queries as $q) foreach ($xp->query($q) as $n) {
-            $rawImage = trim((string) $n->nodeValue); if (strpos($rawImage, ',') !== false && strpos($rawImage, ' ') !== false) $rawImage = trim(strtok($rawImage, ',')); if (strpos($rawImage, ' ') !== false) $rawImage = strtok($rawImage, ' '); $u=$this->absolute($rawImage,$url); if ($u && !in_array($u,$images,true)) $images[]=$u;
-            if (count($images)>=30) break 2;
-        }
-        foreach ($xp->query('//*[@itemprop="brand"] | //*[@itemprop="sku"] | //*[@itemprop="color"] | //*[@itemprop="size"] | //*[@itemprop="gtin13"]') as $n) {
-            $key = $n->getAttribute('itemprop'); $val = trim($n->getAttribute('content') ?: $n->textContent);
-            if ($key && $val) $attrs[$key] = sanitize_text_field($val);
-        }
-        foreach (array('brand','sku','color','attribute') as $field) {
-            if (!empty($selectors[$field])) { $sx=$this->css_to_xpath($selectors[$field]); if ($sx) { $sn=$xp->query($sx)->item(0); if ($sn) { $sv=($sn instanceof DOMAttr)?$sn->value:(($sn instanceof DOMElement && $sn->tagName==='img')?$sn->getAttribute('alt'):$sn->textContent); if (trim($sv)!=='') $attrs[$field]=sanitize_text_field(trim($sv)); } } }
-        }
-        $categories=array(); foreach ($xp->query('//*[@itemprop="category"] | //*[@itemprop="name" and ancestor::*[contains(@itemtype,"BreadcrumbList")]]') as $cn) { $cv=trim($cn->textContent); if ($cv && !in_array($cv,$categories,true)) $categories[]=sanitize_text_field($cv); if (count($categories)>=8) break; }
-        $tags=array(); foreach ($xp->query('//*[@rel="tag"] | //meta[@property="article:tag"]/@content') as $tn) { $tv=trim($tn instanceof DOMAttr ? $tn->value : $tn->textContent); if ($tv && !in_array($tv,$tags,true)) $tags[]=sanitize_text_field($tv); if (count($tags)>=20) break; }
-        $canonical=$xp->query('//link[@rel="canonical"]/@href')->item(0);
-        return array('id'=>wp_generate_uuid4(),'source_url'=>$canonical?$this->absolute($canonical->nodeValue,$url):$url,
-            'title'=>sanitize_text_field($title),'description'=>wp_kses_post($description),'price'=>sanitize_text_field($price),
-            'images'=>array_values(array_unique($images)),'attributes'=>$attrs,'categories'=>$categories,'tags'=>$tags,
-            'content_type'=>!empty($structured['@type']) ? sanitize_key(is_array($structured['@type']) ? reset($structured['@type']) : $structured['@type']) : 'page');
     }
-
 
     /**
      * Extract multiple repeated product/article cards from category and listing pages.
@@ -213,8 +149,8 @@ final class UAP50_Advanced {
             if ($nested) continue;
             $q = new DOMXPath($dom);
             $titleParts = !empty($selectors['title']) ? preg_split('/\s+/', trim($selectors['title'])) : array();
-            $customTitle = $titleParts ? '.' . $this->css_to_xpath(end($titleParts)) : '';
-            $titleNode = $customTitle !== '.' ? $q->query($customTitle, $card)->item(0) : null;
+            $customTitle = !empty($selectors['title']) ? $this->relative_xpath($this->css_to_xpath($selectors['title'])) : '';
+            $titleNode = $customTitle !== '' ? $q->query($customTitle, $card)->item(0) : null;
             if (!$titleNode) $titleNode = $q->query('.//*[@itemprop="name"] | .//h1 | .//h2 | .//h3 | .//a[contains(@class,"product")]', $card)->item(0);
             $title = $titleNode ? trim(preg_replace('/\s+/u', ' ', $titleNode->textContent)) : '';
             $linkNode = $q->query('.//a[@href]', $card)->item(0);
@@ -227,14 +163,14 @@ final class UAP50_Advanced {
             $page_host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
             if (!$source_host || !$page_host || $source_host !== $page_host) continue;
             $priceParts = !empty($selectors['price']) ? preg_split('/\s+/', trim($selectors['price'])) : array();
-            $customPrice = $priceParts ? '.' . $this->css_to_xpath(end($priceParts)) : '';
-            $priceNode = $customPrice !== '.' ? $q->query($customPrice, $card)->item(0) : null;
+            $customPrice = !empty($selectors['price']) ? $this->relative_xpath($this->css_to_xpath($selectors['price'])) : '';
+            $priceNode = $customPrice !== '' ? $q->query($customPrice, $card)->item(0) : null;
             if (!$priceNode) $priceNode = $q->query('.//*[@itemprop="price"] | .//*[contains(translate(@class,"PRICE","price"),"price")]', $card)->item(0);
             $price = '';
             if ($priceNode) $price = $priceNode->getAttribute('content') ?: trim($priceNode->textContent);
             $descriptionParts = !empty($selectors['description']) ? preg_split('/\s+/', trim($selectors['description'])) : array();
-            $customDescription = $descriptionParts ? '.' . $this->css_to_xpath(end($descriptionParts)) : '';
-            $descNode = $customDescription !== '.' ? $q->query($customDescription, $card)->item(0) : null;
+            $customDescription = !empty($selectors['description']) ? $this->relative_xpath($this->css_to_xpath($selectors['description'])) : '';
+            $descNode = $customDescription !== '' ? $q->query($customDescription, $card)->item(0) : null;
             if (!$descNode) $descNode = $q->query('.//*[@itemprop="description"] | .//p', $card)->item(0);
             $description = $descNode ? trim(preg_replace('/\s+/u', ' ', $descNode->textContent)) : '';
             $published_node = $q->query('.//time[@datetime]/@datetime | .//*[@itemprop="datePublished"]/@content', $card)->item(0);
@@ -248,14 +184,23 @@ final class UAP50_Advanced {
             $stock_quantity = $stock_node && is_numeric($stock_node->nodeValue ?: $stock_node->textContent) ? max(0, (int) ($stock_node->nodeValue ?: $stock_node->textContent)) : '';
             $images = array();
             $imageParts = !empty($selectors['image']) ? preg_split('/\s+/', trim($selectors['image'])) : array();
-            $customImage = $imageParts ? '.' . $this->css_to_xpath(end($imageParts)) : '';
-            $imageNodes = $customImage !== '.' ? $q->query($customImage, $card) : $q->query('.//img[@src or @data-src or @data-lazy-src or @data-original]', $card);
+            $image_selectors = array();
+            foreach (array('image', 'gallery') as $image_field) if (!empty($selectors[$image_field])) $image_selectors = array_merge($image_selectors, (array) $selectors[$image_field]);
+            $customImage = $image_selectors ? $this->relative_xpath($this->css_to_xpath($image_selectors)) : '';
+            $imageNodes = $customImage !== '' ? $q->query($customImage, $card) : $q->query('.//img[@src or @data-src or @data-lazy-src or @data-original]', $card);
             foreach ($imageNodes as $img) {
-                $raw = $img->getAttribute('data-src') ?: $img->getAttribute('data-lazy-src') ?: $img->getAttribute('data-original') ?: $img->getAttribute('src');
-                if (strpos($raw, ' ') !== false) $raw = strtok($raw, ' ');
-                $image = $this->absolute($raw, $url);
-                if ($image && !in_array($image, $images, true)) $images[] = $image;
-                if (count($images) >= 8) break;
+                $image_candidates = array();
+                if ($img instanceof DOMElement && !in_array(strtolower($img->tagName), array('img','source','a'), true)) {
+                    foreach ($img->getElementsByTagName('img') as $nested_img) $image_candidates[] = $nested_img;
+                } else $image_candidates[] = $img;
+                foreach ($image_candidates as $candidate_img) {
+                    $raw = $candidate_img->getAttribute('data-src') ?: $candidate_img->getAttribute('data-lazy-src') ?: $candidate_img->getAttribute('data-original') ?: $candidate_img->getAttribute('data-large_image') ?: $candidate_img->getAttribute('src') ?: $candidate_img->getAttribute('srcset');
+                    if (strpos($raw, ',') !== false) $raw = trim(explode(',', $raw)[0]);
+                    if (strpos($raw, ' ') !== false) $raw = strtok($raw, ' ');
+                    $image = $this->absolute($raw, $url);
+                    if ($image && !in_array($image, $images, true)) $images[] = $image;
+                    if (count($images) >= 8) break 2;
+                }
             }
             $attrs = array();
             foreach ($q->query('.//*[@itemprop="sku" or @itemprop="brand" or @itemprop="color" or @itemprop="gtin13"]', $card) as $node) {
@@ -270,10 +215,9 @@ final class UAP50_Advanced {
             // matching node on the listing page.
             foreach (array('brand', 'sku', 'color', 'size', 'material', 'attribute') as $field) {
                 if (empty($selectors[$field])) continue;
-                $selector_parts = preg_split('/\\s+/', trim($selectors[$field]));
-                $selector_xpath = $selector_parts ? $this->css_to_xpath(end($selector_parts)) : '';
+                $selector_xpath = $this->relative_xpath($this->css_to_xpath($selectors[$field]));
                 if (!$selector_xpath) continue;
-                $selected_node = $q->query('.' . $selector_xpath, $card)->item(0);
+                $selected_node = $q->query($selector_xpath, $card)->item(0);
                 if (!$selected_node) continue;
                 if ($selected_node instanceof DOMAttr) $selected_value = $selected_node->value;
                 elseif ($selected_node instanceof DOMElement) $selected_value = $selected_node->getAttribute('content') ?: $selected_node->getAttribute('data-value') ?: $selected_node->getAttribute('aria-label') ?: $selected_node->getAttribute('title') ?: ($selected_node->tagName === 'img' ? $selected_node->getAttribute('alt') : $selected_node->textContent);
@@ -285,6 +229,13 @@ final class UAP50_Advanced {
                 }
             }
             $categories = array();
+            if (!empty($selectors['category'])) {
+                $category_xpath = $this->relative_xpath($this->css_to_xpath($selectors['category']));
+                if ($category_xpath) foreach ($q->query($category_xpath, $card) as $selected_category) {
+                    $value = sanitize_text_field(trim($selected_category instanceof DOMAttr ? $selected_category->value : $selected_category->textContent));
+                    if ($value !== '' && !in_array($value, $categories, true)) $categories[] = $value;
+                }
+            }
             foreach ($q->query('.//*[@itemprop="category"] | .//*[@class and contains(translate(@class,"BREADCRUMB","breadcrumb"),"breadcrumb")]//a', $card) as $category_node) {
                 $category_value = sanitize_text_field(trim($category_node->textContent));
                 if ($category_value !== '' && !in_array($category_value, $categories, true)) $categories[] = $category_value;
@@ -322,24 +273,62 @@ final class UAP50_Advanced {
     }
 
 private function css_to_xpath($css) {
-        $css=trim($css); if (!$css || strpos($css,',')!==false || strpos($css,':')!==false) return '';
-        $parts=preg_split('/\\s+/', $css); $out=array();
-        foreach ($parts as $part) {
-            if (!preg_match('/^([a-zA-Z][\\w-]*)?(?:#([\\w-]+))?((?:\\.[\\w-]+)*)$/',$part,$m)) return '';
-            $tag=!empty($m[1])?$m[1]:'*'; $expr='//'.$tag;
-            if (!empty($m[2])) $expr.='[@id="'.esc_attr($m[2]).'"]';
-            if (!empty($m[3])) { preg_match_all('/\\.([\\w-]+)/',$m[3],$classes); foreach ($classes[1] as $cl) $expr.='[contains(concat(" ",normalize-space(@class)," ")," '.$cl.' ")]'; }
-            $out[]=$expr;
+        if (is_array($css)) { $paths = array(); foreach ($css as $one) { $path = $this->css_to_xpath($one); if ($path) $paths[] = $path; } return $paths ? implode(' | ', array_unique($paths)) : ''; }
+        $css = trim((string) $css); if ($css === '' || strlen($css) > 1000) return '';
+        $groups = preg_split('/,(?![^\[]*\])/', $css); $group_paths = array();
+        foreach ($groups as $group) {
+            preg_match_all('/([^\s>+~]+)|([>+~])/', trim($group), $tokens, PREG_SET_ORDER); if (!$tokens) return '';
+            $path = ''; $axis = 'descendant';
+            foreach ($tokens as $token) {
+                if (!empty($token[2])) { $axis = $token[2] === '>' ? 'child' : 'sibling'; continue; }
+                $part = $token[1]; $tag = '*'; $conditions = array();
+                if (preg_match('/^([a-zA-Z][a-zA-Z0-9_-]*)/', $part, $m)) { $tag = $m[1]; $part = substr($part, strlen($m[1])); }
+                if (preg_match_all('/#((?:\\\\.|[a-zA-Z0-9_-])+)/', $part, $ids)) foreach ($ids[1] as $id) $conditions[] = '@id="' . esc_attr(str_replace('\\:', ':', $id)) . '"';
+                if (preg_match_all('/\.((?:\\\\.|[a-zA-Z0-9_-])+)/', $part, $classes)) foreach ($classes[1] as $class) { $class = str_replace('\\:', ':', $class); $conditions[] = 'contains(concat(" ",normalize-space(@class)," ")," ' . esc_attr($class) . ' ")'; }
+                if (preg_match_all('/\[([a-zA-Z_:][a-zA-Z0-9_:-]*)(?:\s*(\*=|\^=|\$=|~=|\|=|=)\s*["\']?([^"\'\]]*)["\']?)?\]/', $part, $attrs, PREG_SET_ORDER)) foreach ($attrs as $attr) {
+                    $name = $attr[1]; if (empty($attr[2])) $conditions[] = '@' . $name;
+                    else { $value = esc_attr($attr[3]); $op = $attr[2];
+                        if ($op === '=') $conditions[] = '@' . $name . '="' . $value . '"';
+                        elseif ($op === '*=') $conditions[] = 'contains(@' . $name . ',"' . $value . '")';
+                        elseif ($op === '^=') $conditions[] = 'starts-with(@' . $name . ',"' . $value . '")';
+                        elseif ($op === '$=') $conditions[] = 'substring(@' . $name . ', string-length(@' . $name . ') - ' . max(0, strlen($value)-1) . ')="' . $value . '"';
+                        elseif ($op === '~=') $conditions[] = 'contains(concat(" ",normalize-space(@' . $name . ')," ")," ' . $value . ' ")';
+                        elseif ($op === '|=') $conditions[] = '(@' . $name . '="' . $value . '" or starts-with(@' . $name . ',"' . $value . '-"))';
+                    }
+                }
+                if (strpos($part, ':first-child') !== false) $conditions[] = 'not(preceding-sibling::*)';
+                if (strpos($part, ':last-child') !== false) $conditions[] = 'not(following-sibling::*)';
+                if (strpos($part, ':empty') !== false) $conditions[] = 'not(node())';
+                $predicate = $conditions ? '[' . implode(' and ', $conditions) . ']' : '';
+                if ($path === '') $path = '//' . $tag . $predicate;
+                elseif ($axis === 'child') $path .= '/' . $tag . $predicate;
+                elseif ($axis === 'sibling') $path .= '/following-sibling::' . $tag . $predicate;
+                else $path .= '//' . $tag . $predicate;
+                $axis = 'descendant';
+            }
+            if ($path) $group_paths[] = '(' . $path . ')';
         }
-        return implode('', $out);
+        return $group_paths ? implode(' | ', $group_paths) : '';
+    }
+
+
+    private function relative_xpath($xpath) {
+        return preg_replace('/(^|\\|\\s*)\\(\\/\\//', '$1(.//', (string) $xpath);
     }
 
     public function preview() {
-        $this->auth(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $html=$this->fetch($url);
+        $this->auth();
+        $this->require_pro(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $html=$this->fetch($url);
         if (is_wp_error($html)) wp_send_json_error(array('message'=>$html->get_error_message()),400);
         $parsed=$this->dom($html); if (!$parsed) wp_send_json_error(array('message'=>'HTML не розібрано.'),400);
         list($dom,$xp)=$parsed;
         foreach ($xp->query('//script | //iframe | //object | //embed | //form') as $node) $node->parentNode->removeChild($node);
+        foreach ($xp->query('//img[@data-src or @data-lazy-src or @data-original or @data-large_image]') as $lazy_image) {
+            if (!$lazy_image->getAttribute('src')) {
+                $lazy_src = $lazy_image->getAttribute('data-src') ?: $lazy_image->getAttribute('data-lazy-src') ?: $lazy_image->getAttribute('data-original') ?: $lazy_image->getAttribute('data-large_image');
+                if ($lazy_src) $lazy_image->setAttribute('src', $lazy_src);
+            }
+        }
         foreach ($xp->query('//*') as $node) {
             if (!$node->hasAttributes()) continue;
             $remove=array(); foreach ($node->attributes as $a) if (stripos($a->name,'on')===0 || $a->name==='srcdoc') $remove[]=$a->name;
@@ -355,8 +344,8 @@ private function css_to_xpath($css) {
    var part=node.tagName.toLowerCase();
    if(node.id){part+='#'+node.id;parts.unshift(part);break;}
    if(typeof node.className==='string'){
-    var classes=node.className.trim().split(/\s+/).filter(function(c){return /^[a-zA-Z_][\w-]*$/.test(c)&&!/^js-|^is-|^active$/.test(c);}).slice(0,2);
-    if(classes.length)part+='.'+classes.join('.');
+    var classes=node.className.trim().split(/\s+/).filter(function(c){return /^[a-zA-Z_][\w:-]*$/.test(c)&&!/^js-|^is-|^active$/.test(c);}).slice(0,2);
+    if(classes.length)part+='.'+classes.map(function(c){return c.replace(/:/g,'\\\\:');}).join('.');
    }
    parts.unshift(part);
    var selector=parts.join(' ');
@@ -382,7 +371,10 @@ private function css_to_xpath($css) {
   }
   return {element:el,field:'description'};
  }
+ var selectionMode=true;
+ window.addEventListener('message',function(ev){if(ev.data&&ev.data.uap50Mode)selectionMode=ev.data.uap50Mode==='select';});
  document.addEventListener('click',function(ev){
+  if(!selectionMode)return;
   var target=ev.target;
   if(!target||!target.closest)return;
   var picked=classify(target.closest('img')||target);
@@ -396,16 +388,65 @@ UAP50JS;
     }
 
     public function selector_extract() {
-        $this->auth(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $selector=isset($_POST['selector'])?sanitize_text_field(wp_unslash($_POST['selector'])):'';
+        $this->auth();
+        $this->require_pro(); $url=isset($_POST['url'])?wp_unslash($_POST['url']):''; $selector=isset($_POST['selector'])?sanitize_text_field(wp_unslash($_POST['selector'])):'';
         $html=$this->fetch($url); if (is_wp_error($html)) wp_send_json_error(array('message'=>$html->get_error_message()),400);
         $parsed=$this->dom($html); if (!$parsed) wp_send_json_error(array('message'=>'HTML не розібрано.'),400);
         $xpath=$this->css_to_xpath($selector); if (!$xpath) wp_send_json_error(array('message'=>'Не підтримується цей CSS-селектор. Оберіть простий елемент без псевдокласів.'),400);
-        $nodes=$parsed[1]->query($xpath); $values=array(); foreach ($nodes as $n) { $v=trim(preg_replace('/\s+/u',' ',$n->textContent)); if ($n instanceof DOMAttr) $v=$n->value; if ($n instanceof DOMElement && $n->tagName==='img') $v=$n->getAttribute('data-src') ?: $n->getAttribute('data-lazy-src') ?: $n->getAttribute('data-original') ?: $n->getAttribute('src'); if ($v!=='') $values[]=$v; if (count($values)>=100) break; }
+        $nodes=$parsed[1]->query($xpath); $values=array();
+        $add_value = function($value) use (&$values) { $value=trim((string)$value); if ($value!=='' && !in_array($value,$values,true) && count($values)<100) $values[]=$value; };
+        foreach ($nodes as $n) {
+            if ($n instanceof DOMAttr) { $add_value($n->value); continue; }
+            if ($n instanceof DOMElement) {
+                if (in_array(strtolower($n->tagName), array('img','source'), true)) {
+                    $raw=$n->getAttribute('data-src') ?: $n->getAttribute('data-lazy-src') ?: $n->getAttribute('data-original') ?: $n->getAttribute('data-large_image') ?: $n->getAttribute('src') ?: $n->getAttribute('srcset');
+                    if (strpos($raw, ',')!==false) $raw=trim(explode(',', $raw)[0]);
+                    if (strpos($raw, ' ')!==false) $raw=trim(explode(' ', $raw)[0]);
+                    $add_value($raw);
+                } else {
+                    $descendants=$n->getElementsByTagName('img');
+                    if ($descendants->length) foreach ($descendants as $image) {
+                        $raw=$image->getAttribute('data-src') ?: $image->getAttribute('data-lazy-src') ?: $image->getAttribute('data-original') ?: $image->getAttribute('data-large_image') ?: $image->getAttribute('src');
+                        $add_value($raw);
+                    }
+                    else $add_value($n->getAttribute('content') ?: $n->getAttribute('data-value') ?: $n->getAttribute('aria-label') ?: $n->textContent);
+                }
+            } else $add_value($n->textContent);
+            if (count($values)>=100) break;
+        }
         wp_send_json_success(array('selector'=>$selector,'count'=>count($values),'values'=>$values));
+    }
+
+    public function discover_categories() {
+        $this->auth();
+        $this->require_pro();
+        $url = isset($_POST['url']) ? wp_unslash($_POST['url']) : '';
+        $html = $this->fetch($url);
+        if (is_wp_error($html)) wp_send_json_error(array('message' => $html->get_error_message()), 400);
+        $parsed = $this->dom($html);
+        if (!$parsed) wp_send_json_error(array('message' => 'HTML не розібрано.'), 400);
+        $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+        $categories = array();
+        foreach ($parsed[1]->query('//a[@href]') as $anchor) {
+            $href = $this->absolute($anchor->getAttribute('href'), $url);
+            if (!$href || strtolower((string) wp_parse_url($href, PHP_URL_HOST)) !== $host) continue;
+            $label = trim(preg_replace('/\\s+/u', ' ', $anchor->textContent));
+            $path = (string) wp_parse_url($href, PHP_URL_PATH);
+            $class = $anchor->getAttribute('class') . ' ' . ($anchor->parentNode instanceof DOMElement ? $anchor->parentNode->getAttribute('class') : '');
+            if (!preg_match('/(category|catalog|collection|subcategory|product-category|shop-category|категор|каталог|колекц|department)/iu', $label . ' ' . $path . ' ' . $class)) continue;
+            if (preg_match('/(product-card|product-item|product-layout|product-miniature)/i', $class)) continue;
+            $candidate = $this->valid_url($href);
+            if (is_wp_error($candidate)) continue;
+            $key = untrailingslashit($candidate);
+            if (!isset($categories[$key])) $categories[$key] = array('url' => $candidate, 'label' => $label !== '' ? $label : $path);
+            if (count($categories) >= 100) break;
+        }
+        wp_send_json_success(array('categories' => array_values($categories), 'count' => count($categories)));
     }
 
     public function queue_start() {
         $this->auth();
+        $this->require_pro();
         $url = isset($_POST['url']) ? wp_unslash($_POST['url']) : '';
         $safe = $this->valid_url($url);
         if (is_wp_error($safe)) wp_send_json_error(array('message' => $safe->get_error_message()), 400);
@@ -417,23 +458,38 @@ UAP50JS;
         $origin = (isset($parts['scheme']) ? $parts['scheme'] : 'https') . '://' . $parts['host'] . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
         $robots_url = $origin . '/robots.txt';
         $sitemap_url = $origin . '/sitemap.xml';
-        $queue = array_values(array_unique(array($safe, $robots_url, $sitemap_url)));
+        $include_sitemap = !empty($_POST['include_sitemap']) && sanitize_text_field(wp_unslash($_POST['include_sitemap'])) === '1';
+        $selected_urls = isset($_POST['selected_urls']) ? json_decode(wp_unslash($_POST['selected_urls']), true) : array();
+        if (!is_array($selected_urls)) $selected_urls = array();
+        $seeds = array();
+        foreach ($selected_urls as $candidate) {
+            $candidate_safe = $this->valid_url($candidate);
+            if (is_wp_error($candidate_safe)) continue;
+            if (strtolower((string) wp_parse_url($candidate_safe, PHP_URL_HOST)) !== strtolower((string) wp_parse_url($safe, PHP_URL_HOST))) continue;
+            $seeds[] = $candidate_safe;
+        }
+        if (!$seeds) $seeds = array($safe);
+        $queue = $seeds;
+        if ($include_sitemap) { $queue[] = $robots_url; $queue[] = $sitemap_url; }
+        $queue = array_values(array_unique($queue));
         set_transient($key, array(
             'queue' => $queue,
             'seen' => array(),
-            'sitemap_depth' => array($sitemap_url => 0),
+            'sitemap_depth' => $include_sitemap ? array($sitemap_url => 0) : array(),
             'scanned' => 0,
             'added' => 0,
             'errors' => array(),
             'done' => false,
             'selectors' => $selectors,
-            'start_url' => $safe
+            'start_url' => $safe,
+            'restrict_categories' => count($selected_urls) > 0
         ), DAY_IN_SECONDS);
-        wp_send_json_success(array('started' => true, 'queued' => count($queue), 'sitemaps' => 1));
+        wp_send_json_success(array('started' => true, 'queued' => count($queue), 'sitemaps' => $include_sitemap ? 1 : 0));
     }
 
     public function queue_status() {
-        $this->auth(); $q=get_transient(self::QUEUE.get_current_user_id());
+        $this->auth();
+        $this->require_pro(); $q=get_transient(self::QUEUE.get_current_user_id());
         if (!is_array($q)) wp_send_json_success(array('active'=>false));
         wp_send_json_success(array('active'=>empty($q['done']),'scanned'=>(int)$q['scanned'],'remaining'=>count($q['queue']),'added'=>(int)$q['added'],'url'=>isset($q['start_url'])?$q['start_url']:''));
     }
@@ -472,6 +528,7 @@ UAP50JS;
 
     public function queue_step() {
         $this->auth();
+        $this->require_pro();
         $uid = get_current_user_id();
         $key = self::QUEUE . $uid;
         $q = get_transient($key);
@@ -590,7 +647,7 @@ UAP50JS;
                     $in_product_card = preg_match('/(product|item-product|product-card|product-item)/i', $parent_class);
                     $pagination_link = preg_match('/(page|pagina|страниц|next|наступ|older|›|»|page=|paged=|offset=|pagination)/iu', $label . ' ' . $path . ' ' . $query . ' ' . $parent_class);
                     $category_link = preg_match('/(category|catalog|collection|subcategory|sub-category|product-category|shop-category|категор|каталог|колекц)/iu', $label . ' ' . $path . ' ' . $parent_class);
-                    if (($pagination_link || ($category_link && !$in_product_card)) && count($q['seen']) + count($q['queue']) < 500) $q['queue'][] = $href;
+                    if (($pagination_link || (empty($q['restrict_categories']) && $category_link && !$in_product_card)) && count($q['seen']) + count($q['queue']) < 500) $q['queue'][] = $href;
                 }
             }
         }
@@ -610,7 +667,18 @@ UAP50JS;
     }
 
     public function profile_save() {
-        $this->auth(); $name=isset($_POST['name'])?sanitize_text_field(wp_unslash($_POST['name'])):''; $data=isset($_POST['data'])?json_decode(wp_unslash($_POST['data']),true):array();
+        $this->auth();
+        $this->require_pro();
+        $name = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
+        $raw_data = isset($_POST['data']) ? wp_unslash($_POST['data']) : array();
+        if (is_string($raw_data)) {
+            $decoded = json_decode($raw_data, true);
+            $data = is_array($decoded) ? $decoded : array();
+        } elseif (is_array($raw_data)) {
+            $data = $raw_data;
+        } else {
+            $data = array();
+        }
         if (!$name || !is_array($data)) wp_send_json_error(array('message'=>'Вкажіть назву та параметри профілю.'),400);
         $encoded = wp_json_encode($data);
         if (!$encoded || strlen($encoded) > 50000) wp_send_json_error(array('message'=>'Профіль завеликий або має некоректний формат.'),400);
@@ -622,11 +690,13 @@ UAP50JS;
     }
 
     public function profile_list() {
-        $this->auth(); $profiles=get_option('uap50_profiles',array()); wp_send_json_success(array('profiles'=>is_array($profiles)?$profiles:array()));
+        $this->auth();
+        $this->require_pro(); $profiles=get_option('uap50_profiles',array()); wp_send_json_success(array('profiles'=>is_array($profiles)?$profiles:array()));
     }
 
     public function items_update() {
         $this->auth();
+        $this->require_pro();
         $raw = isset($_POST['items']) ? wp_unslash($_POST['items']) : '';
         $incoming = json_decode($raw, true);
         if (!is_array($incoming) || count($incoming) > 1000) wp_send_json_error(array('message'=>'Некоректний набір даних.'),400);
@@ -718,6 +788,7 @@ UAP50JS;
 
     public function export_profile() {
         $this->auth();
+        $this->require_pro();
         $profile = isset($_POST['profile']) ? sanitize_key($_POST['profile']) : 'csv';
         $allowed = array('prom','rozetka','woocommerce','opencart','virtuemart','joomshopping','wordpress');
         if (!in_array($profile, $allowed, true)) wp_send_json_error(array('message'=>'Невідомий профіль експорту.'),400);
@@ -851,8 +922,8 @@ UAP50JS;
                 $categories=implode(', ',(array)(isset($item['categories'])?$item['categories']:array()));
                 $tags=implode(', ',(array)(isset($item['tags'])?$item['tags']:array()));
                 $base=array(count($variations)?'variable':'simple',$parent_sku,isset($item['title'])?$item['title']:'',0,
-                    isset($item['short_description'])?wp_strip_all_tags($item['short_description']):'',
-                    isset($item['description'])?wp_strip_all_tags($item['description']):'',
+                    isset($item['short_description'])?wp_kses_post($item['short_description']):'',
+                    isset($item['description'])?wp_kses_post($item['description']):'',
                     count($variations)?'':$this->csv_price(isset($item['price'])?$item['price']:''),
                     $categories,$tags,$images,'');
                 foreach ($attribute_names as $name) { $values=isset($attrs[$name])?(array)$attrs[$name]:array(); $base[]=$name; $base[]=implode(', ',$values); $base[]=1; $base[]=0; $base[]=isset($values[0])?$values[0]:''; }
@@ -874,10 +945,10 @@ UAP50JS;
         }
 
         $maps=array(
-            'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','currency'=>'price_currency','image'=>'images','sku'=>'sku','categories'=>'categories','tags'=>'tags','quantity'=>'stock_quantity','availability'=>'availability','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
-            'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','product_currency'=>'price_currency','file_url'=>'images','categories'=>'categories','tags'=>'tags','product_in_stock'=>'stock_quantity','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
-            'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','currency'=>'price_currency','image'=>'images','product_ean'=>'sku','categories'=>'categories','tags'=>'tags','qty'=>'stock_quantity','attributes_json'=>'attributes','variations_json'=>'variations','source_url'=>'source_url'),
-            'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_excerpt'=>'short_description','post_status'=>'status','post_type'=>'type','post_date'=>'date','featured_image'=>'images','categories'=>'categories','tags'=>'tags','custom_fields'=>'attributes','source_url'=>'source_url')
+            'opencart'=>array('product_name'=>'title','description'=>'description','price'=>'price','currency'=>'price_currency','image'=>'images','sku'=>'sku','categories'=>'categories','tags'=>'tags','quantity'=>'stock_quantity','availability'=>'availability','attributes'=>'attributes_text','options'=>'variations_text','source_url'=>'source_url'),
+            'virtuemart'=>array('product_sku'=>'sku','product_name'=>'title','product_desc'=>'description','product_price'=>'price','product_currency'=>'price_currency','file_url'=>'images','categories'=>'categories','tags'=>'tags','product_in_stock'=>'stock_quantity','custom_fields'=>'attributes_text','variant_options'=>'variations_text','source_url'=>'source_url'),
+            'joomshopping'=>array('product_name'=>'title','description'=>'description','product_price'=>'price','currency'=>'price_currency','image'=>'images','product_ean'=>'sku','categories'=>'categories','tags'=>'tags','qty'=>'stock_quantity','attributes'=>'attributes_text','variations'=>'variations_text','source_url'=>'source_url'),
+            'wordpress'=>array('post_title'=>'title','post_content'=>'description','post_excerpt'=>'short_description','post_status'=>'status','post_type'=>'type','post_date'=>'date','featured_image'=>'images','gallery_images'=>'images_gallery','categories'=>'categories','tags'=>'tags','custom_fields'=>'attributes','source_url'=>'source_url')
         );
         nocache_headers(); header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename=ua-parser-'.$profile.'.csv');
         $out=fopen('php://output','w'); fwrite($out,"\xEF\xBB\xBF"); fputcsv($out,array_keys($maps[$profile]),$delimiter);
@@ -886,12 +957,29 @@ UAP50JS;
             foreach ($maps[$profile] as $field) {
                 $value='';
                 if ($field==='sku') { $sku=isset($item['attributes']['sku'])?$item['attributes']['sku']:''; $value=is_array($sku)?implode('|',$sku):$sku; }
-                elseif ($field==='attributes'||$field==='variations') $value=wp_json_encode(isset($item[$field])?$item[$field]:array(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+                elseif ($field==='attributes_text') {
+                    $parts = array();
+                    foreach ((array)(isset($item['attributes'])?$item['attributes']:array()) as $name=>$values) $parts[] = sanitize_text_field($name) . '=' . implode('|', array_map('sanitize_text_field', (array)$values));
+                    $value = implode('; ', $parts);
+                }
+                elseif ($field==='variations_text') {
+                    $parts = array();
+                    foreach ((array)(isset($item['variations'])?$item['variations']:array()) as $variant) {
+                        if (!is_array($variant)) continue;
+                        $variant_parts = array();
+                        if (!empty($variant['sku'])) $variant_parts[] = 'SKU=' . sanitize_text_field($variant['sku']);
+                        if (isset($variant['price']) && $variant['price'] !== '') $variant_parts[] = 'price=' . sanitize_text_field($variant['price']);
+                        foreach ((array)(isset($variant['attributes'])?$variant['attributes']:array()) as $name=>$value_part) $variant_parts[] = sanitize_text_field($name) . '=' . implode('|', array_map('sanitize_text_field', (array)$value_part));
+                        $parts[] = implode(', ', $variant_parts);
+                    }
+                    $value = implode(' || ', $parts);
+                }
+                elseif ($field==='images_gallery') $value = implode('|', array_slice((array)(isset($item['images'])?$item['images']:array()), 1));
                 elseif ($field==='categories') $value=implode('|',(array)(isset($item['categories'])?$item['categories']:array()));
                 elseif ($field==='tags') $value=implode('|',(array)(isset($item['tags'])?$item['tags']:array()));
                 elseif ($field==='images') { $image_values=(array)(isset($item['images'])?$item['images']:array()); $value=$profile==='wordpress' ? (isset($image_values[0])?$image_values[0]:'') : implode('|',$image_values); }
-                elseif ($field==='description') $value=wp_strip_all_tags(isset($item['description'])?$item['description']:'');
-                elseif ($field==='short_description') $value=wp_strip_all_tags(isset($item['short_description'])?$item['short_description']:'');
+                elseif ($field==='description') $value=wp_kses_post(isset($item['description'])?$item['description']:'');
+                elseif ($field==='short_description') $value=wp_kses_post(isset($item['short_description'])?$item['short_description']:'');
                 elseif ($field==='price') $value=$this->csv_price(isset($item['price'])?$item['price']:'');
                 elseif ($field==='date') $value=isset($item['published_at'])?$item['published_at']:'';
                 elseif ($field==='type') $value=$profile==='wordpress' ? (!empty($item['content_type']) && $item['content_type']==='page' ? 'page' : 'post') : (!empty($item['variations'])?'variable':'simple');
@@ -911,6 +999,7 @@ UAP50JS;
      */
     public function publish_start() {
         $this->auth();
+        $this->require_pro();
         $items = get_transient(self::ITEMS . get_current_user_id());
         if (!is_array($items) || !$items) wp_send_json_error(array('message' => 'Немає зібраних матеріалів.'), 400);
         $selected = isset($_POST['selected_json']) ? json_decode(wp_unslash($_POST['selected_json']), true) : null;
@@ -945,6 +1034,7 @@ UAP50JS;
      */
     public function publish_step() {
         $this->auth();
+        $this->require_pro();
         $uid = get_current_user_id();
         $key = self::PUBLISH . $uid;
         $job = get_transient($key);
@@ -1055,6 +1145,7 @@ UAP50JS;
 
     public function publish_advanced() {
         $this->auth();
+        $this->require_pro();
         $items=get_transient(self::ITEMS.get_current_user_id()); if (!is_array($items)) $items=array();
         $selected=isset($_POST['selected_json'])?json_decode(wp_unslash($_POST['selected_json']),true):(isset($_POST['selected'])?(array)wp_unslash($_POST['selected']):array()); if (!is_array($selected)||!$selected) wp_send_json_error(array('message'=>'Оберіть хоча б один матеріал для публікації.'),400); $items=array_values(array_filter($items,function($it)use($selected){return in_array($it['id'],$selected,true);}));
         $type=isset($_POST['post_type'])?sanitize_key($_POST['post_type']):'product'; $status=isset($_POST['post_status'])?sanitize_key($_POST['post_status']):'draft';

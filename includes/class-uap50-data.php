@@ -10,6 +10,13 @@ final class UAP50_Data {
         return trim(preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags((string) $value), ENT_QUOTES, 'UTF-8')));
     }
 
+    private static function inner_html($node) {
+        if (!$node instanceof DOMNode || !$node->ownerDocument) return '';
+        $html = '';
+        foreach ($node->childNodes as $child) $html .= $node->ownerDocument->saveHTML($child);
+        return wp_kses_post($html);
+    }
+
     private static function absolute($value, $base) {
         $value = trim((string) $value);
         if ($value === '' || preg_match('#^(data|javascript|mailto):#i', $value)) return '';
@@ -36,23 +43,45 @@ final class UAP50_Data {
         }
     }
 
-    private static function css_xpath($selector) {
-        $selector = trim((string)$selector);
-        if ($selector === '' || strpos($selector, ',') !== false || strpos($selector, ':') !== false) return '';
-        $parts = preg_split('/\s+/', $selector);
-        $path = '';
-        foreach ($parts as $part) {
-            if (!preg_match('/^([a-zA-Z][\w-]*)?(?:#([\w-]+))?((?:\.[\w-]+)*)$/', $part, $m)) return '';
-            $step = '//' . (!empty($m[1]) ? $m[1] : '*');
-            if (!empty($m[2])) $step .= '[@id="' . esc_attr($m[2]) . '"]';
-            if (!empty($m[3])) {
-                preg_match_all('/\.([\w-]+)/', $m[3], $classes);
-                foreach ($classes[1] as $class) $step .= '[contains(concat(" ",normalize-space(@class)," ")," ' . esc_attr($class) . ' ")]';
+private static function css_xpath($selector) {
+        if (is_array($selector)) { $paths = array(); foreach ($selector as $one) { $path = self::css_xpath($one); if ($path) $paths[] = $path; } return $paths ? implode(' | ', array_unique($paths)) : ''; }
+        $selector = trim((string) $selector); if ($selector === '' || strlen($selector) > 1000) return '';
+        $groups = preg_split('/,(?![^\[]*\])/', $selector); $group_paths = array();
+        foreach ($groups as $group) {
+            preg_match_all('/([^\s>+~]+)|([>+~])/', trim($group), $tokens, PREG_SET_ORDER); if (!$tokens) return '';
+            $path = ''; $axis = 'descendant';
+            foreach ($tokens as $token) {
+                if (!empty($token[2])) { $axis = $token[2] === '>' ? 'child' : 'sibling'; continue; }
+                $part = $token[1]; $tag = '*'; $conditions = array();
+                if (preg_match('/^([a-zA-Z][a-zA-Z0-9_-]*)/', $part, $m)) { $tag = $m[1]; $part = substr($part, strlen($m[1])); }
+                if (preg_match_all('/#((?:\\\\.|[a-zA-Z0-9_-])+)/', $part, $ids)) foreach ($ids[1] as $id) $conditions[] = '@id="' . esc_attr(str_replace('\\:', ':', $id)) . '"';
+                if (preg_match_all('/\.((?:\\\\.|[a-zA-Z0-9_-])+)/', $part, $classes)) foreach ($classes[1] as $class) { $class = str_replace('\\:', ':', $class); $conditions[] = 'contains(concat(" ",normalize-space(@class)," ")," ' . esc_attr($class) . ' ")'; }
+                if (preg_match_all('/\[([a-zA-Z_:][a-zA-Z0-9_:-]*)(?:\s*(\*=|\^=|\$=|~=|\|=|=)\s*["\']?([^"\'\]]*)["\']?)?\]/', $part, $attrs, PREG_SET_ORDER)) foreach ($attrs as $attr) {
+                    $name = $attr[1]; if (empty($attr[2])) $conditions[] = '@' . $name;
+                    else { $value = esc_attr($attr[3]); $op = $attr[2];
+                        if ($op === '=') $conditions[] = '@' . $name . '="' . $value . '"';
+                        elseif ($op === '*=') $conditions[] = 'contains(@' . $name . ',"' . $value . '")';
+                        elseif ($op === '^=') $conditions[] = 'starts-with(@' . $name . ',"' . $value . '")';
+                        elseif ($op === '$=') $conditions[] = 'substring(@' . $name . ', string-length(@' . $name . ') - ' . max(0, strlen($value)-1) . ')="' . $value . '"';
+                        elseif ($op === '~=') $conditions[] = 'contains(concat(" ",normalize-space(@' . $name . ')," ")," ' . $value . ' ")';
+                        elseif ($op === '|=') $conditions[] = '(@' . $name . '="' . $value . '" or starts-with(@' . $name . ',"' . $value . '-"))';
+                    }
+                }
+                if (strpos($part, ':first-child') !== false) $conditions[] = 'not(preceding-sibling::*)';
+                if (strpos($part, ':last-child') !== false) $conditions[] = 'not(following-sibling::*)';
+                if (strpos($part, ':empty') !== false) $conditions[] = 'not(node())';
+                $predicate = $conditions ? '[' . implode(' and ', $conditions) . ']' : '';
+                if ($path === '') $path = '//' . $tag . $predicate;
+                elseif ($axis === 'child') $path .= '/' . $tag . $predicate;
+                elseif ($axis === 'sibling') $path .= '/following-sibling::' . $tag . $predicate;
+                else $path .= '//' . $tag . $predicate;
+                $axis = 'descendant';
             }
-            $path .= $step;
+            if ($path) $group_paths[] = '(' . $path . ')';
         }
-        return $path;
+        return $group_paths ? implode(' | ', $group_paths) : '';
     }
+
 
     private static function json_nodes($value, &$out) {
         if (!is_array($value)) return;
@@ -180,10 +209,27 @@ final class UAP50_Data {
             }
             return '';
         };
+        $get_html = function($key, $queries) use ($xp, $selectors) {
+            if (!empty($selectors[$key])) {
+                $selector_xpath = self::css_xpath($selectors[$key]);
+                if ($selector_xpath) {
+                    $selected = @$xp->query($selector_xpath)->item(0);
+                    if ($selected instanceof DOMElement) return self::inner_html($selected);
+                    if ($selected instanceof DOMAttr) return esc_html($selected->value);
+                }
+            }
+            foreach ($queries as $query) {
+                $node = @$xp->query($query)->item(0);
+                if ($node instanceof DOMElement) return self::inner_html($node);
+                if ($node instanceof DOMAttr) return esc_html($node->value);
+            }
+            return '';
+        };
         $title = $get('title', array('//meta[@property="og:title"]/@content','//*[@itemprop="name"]','//h1','//meta[@name="twitter:title"]/@content','//title'));
         if (!$title) $title = self::text(isset($structured['name']) ? $structured['name'] : (isset($structured['headline']) ? $structured['headline'] : ''));
-        $description = $get('description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content','//*[@itemprop="description"]','//article','//main'));
-        if (!$description && !empty($structured['description'])) $description = self::text($structured['description']);
+        $description = $get_html('description', array('//*[@itemprop="description"]','//article','//main'));
+        if ($description === '') $description = $get('description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content'));
+        if ($description === '' && !empty($structured['description'])) $description = esc_html(self::text($structured['description']));
         $short_description = $get('short_description', array('//meta[@property="og:description"]/@content','//meta[translate(@name,"DESCRIPTION","description")="description"]/@content','//*[@itemprop="description"]'));
         if (!$short_description && $description) $short_description = function_exists('mb_substr') ? mb_substr($description, 0, 320) : substr($description, 0, 320);
         $published_at = $get('published_at', array('//meta[@property="article:published_time"]/@content','//meta[@name="date"]/@content','//time[@datetime]/@datetime','//time[@content]/@content'));
@@ -239,10 +285,24 @@ final class UAP50_Data {
                 if (count($images) >= 20) break;
             }
         }
-        if (!empty($selectors['image'])) {
-            $image_xpath = self::css_xpath($selectors['image']);
-            if ($image_xpath) foreach (@$xp->query($image_xpath) as $node) $add_image(self::image_from_node($node, $url));
+        $selected_images = array();
+        foreach (array('image', 'gallery') as $image_field) {
+            if (empty($selectors[$image_field])) continue;
+            $image_xpath = self::css_xpath($selectors[$image_field]);
+            if (!$image_xpath) continue;
+            foreach (@$xp->query($image_xpath) as $node) {
+                if ($node instanceof DOMElement && !in_array(strtolower($node->tagName), array('img','source','a'), true)) {
+                    foreach ($node->getElementsByTagName('img') as $nested_image) {
+                        $selected_image = self::image_from_node($nested_image, $url);
+                        if ($selected_image && !in_array($selected_image, $selected_images, true)) $selected_images[] = $selected_image;
+                    }
+                } else {
+                    $selected_image = self::image_from_node($node, $url);
+                    if ($selected_image && !in_array($selected_image, $selected_images, true)) $selected_images[] = $selected_image;
+                }
+            }
         }
+        if ($selected_images) $images = array_values(array_unique(array_merge($selected_images, $images)));
         $attrs = array();
         if (!empty($structured['sku'])) self::add_value($attrs, 'sku', $structured['sku']);
         if (!empty($structured['mpn'])) self::add_value($attrs, 'mpn', $structured['mpn']);
@@ -330,6 +390,14 @@ final class UAP50_Data {
             $v = self::text($n instanceof DOMAttr ? $n->value : $n->textContent);
             if ($v && !in_array($v, $categories, true)) $categories[] = sanitize_text_field($v);
             if (count($categories) >= 20) break;
+        }
+        if (!empty($selectors['category'])) {
+            $category_xpath = self::css_xpath($selectors['category']);
+            if ($category_xpath) foreach (@$xp->query($category_xpath) as $category_node) {
+                $value = self::text($category_node instanceof DOMAttr ? $category_node->value : $category_node->textContent);
+                if ($value && !in_array($value, $categories, true)) $categories[] = sanitize_text_field($value);
+                if (count($categories) >= 40) break;
+            }
         }
         $tags = array();
         foreach ($xp->query('//*[@rel="tag"] | //meta[@property="article:tag"]/@content') as $n) {
